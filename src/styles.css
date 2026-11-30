@@ -118,6 +118,8 @@ svg {
 /* ---------- shell ---------- */
 .app {
   height: 100%;
+  /* Each screen scrolls in its own area. Clip, so nothing (e.g. KaTeX's hidden MathML) can make the page itself scroll. */
+  overflow: clip;
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
 }
@@ -591,13 +593,13 @@ sup.sd-ref {
   font-size: 12.5px;
   color: var(--ink-3);
 }
+/* A follow-up looks like the student's message in the main chat. */
 .note-ask {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-  font-weight: 600;
+  align-self: flex-end;
+  margin-top: 4px;
 }
 .note-ask p {
-  margin: 0 0 6px;
+  margin: 0;
 }
 .note-files-first:empty {
   display: none;

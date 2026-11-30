@@ -56,8 +56,8 @@ export function NoteCard({ note, number, busy, missing, onCollapse, onDelete, on
         {missing && <p className="note-missing">The highlighted passage is no longer in this answer: “{note.label}”</p>}
         {note.turns.map((t, i) =>
           t.role === "user" ? (
-            <div key={i} className={i === 0 ? "note-files-first" : "note-ask"}>
-              {i > 0 && t.text && <p>{t.text}</p>}
+            <div key={i} className={i === 0 ? "note-files-first" : "bubble note-ask"}>
+              {i > 0 && t.text && <p className="bubble-text">{t.text}</p>}
               {t.attachments?.length ? (
                 <div className="bubble-files">
                   {t.attachments.map((a) =>

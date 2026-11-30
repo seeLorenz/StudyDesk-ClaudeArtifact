@@ -653,7 +653,7 @@ Your answer appears in a small side note right under that passage. So:
 - Answer only the question about the highlighted passage, using the quest text as context.
 - Be brief: usually 2 to 6 sentences, or a short list. A small example is fine when it helps.
 - Don't restate the passage and don't greet.
-- Use Markdown; write math with $...$ inline and $$...$$ for display formulas.`;
+- Use Markdown; write math with $...$ inline and $$...$$ for display formulas. Use only commands KaTeX supports (no \\SI, \\si, \\ce) and write \\% for a percent sign.`;
 
 const HOMEWORK_RULE = `
 - This passage belongs to real homework the student hasn't handed in yet. Guide with a question or the principle behind it; never give the answer or a finished step.`;
