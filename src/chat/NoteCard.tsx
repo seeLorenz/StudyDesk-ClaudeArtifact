@@ -76,6 +76,7 @@ export function NoteCard({ note, number, busy, missing, onCollapse, onDelete, on
           ) : (
             <div key={i} className="note-answer">
               {t.text ? <Markdown text={t.text} /> : busy && i === note.turns.length - 1 ? <p className="thinking">Thinking…</p> : null}
+              {t.marks?.map((m, i) => <p key={i} className="tool-mark">{m}</p>)}
               {t.error && <p className="error-line">{t.error}</p>}
             </div>
           ),

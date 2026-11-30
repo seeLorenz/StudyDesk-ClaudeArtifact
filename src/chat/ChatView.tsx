@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSentToTop } from "./useSentToTop";
 import type { Chat, Message, Note } from "./types";
-import { uid } from "./types";
+import { markLast, uid } from "./types";
 import { MessageRow } from "./MessageRow";
 import { InputBox } from "./InputBox";
 import { SelectionReply } from "./SelectionReply";
@@ -95,7 +95,9 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
     const images = blobs(attachments);
     try {
       const turns = mainTurns(chatRef.current.messages.filter((m) => m.id !== reply.id), rules);
-      const tools = await tutorTools(rules ? "the mistake review" : `the Ask chat "${chatRef.current.title}"`);
+      const tools = await tutorTools(rules ? "the mistake review" : `the Ask chat "${chatRef.current.title}"`, (line) =>
+        update((c) => ({ ...c, messages: c.messages.map((m) => (m.id === reply.id ? { ...m, marks: [...(m.marks ?? []), line] } : m)) })),
+      );
       const answer = await askClaude(turns, { signal: ctl.signal, images, tools, onText: (t) => patchMessage(reply.id, { text: t }) });
       patchMessage(reply.id, { text: answer });
     } catch (e) {
@@ -118,7 +120,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
     setBusyNoteId(noteId);
     try {
       const turns = noteTurns(chatRef.current, note);
-      const tools = await tutorTools("a side note in an Ask chat");
+      const tools = await tutorTools("a side note in an Ask chat", (line) => patchNote(noteId, (n) => markLast(n, line)));
       const answer = await askClaude(turns, { signal: ctl.signal, images, tools, onText: (t) => setLastNoteTurn(noteId, { text: t }) });
       setLastNoteTurn(noteId, { text: answer });
     } catch (e) {

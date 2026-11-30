@@ -171,6 +171,7 @@ export const CHANGE_TOOL = {
 - {op:"set_nightly", time?: "HH:MM", paused?: bool, grading?: bool, check?: bool, quest?: bool} (the nightly run: when it runs, pause it, or turn off grading / the courses' check / writing tomorrow's quest)
 - {op:"set_sweep", course, date: "YYYY-MM-DD" or "none"} (when the organization agent reads a course again completely, at night)
 - {op:"add_fact", course?, text} (word for word)
+- {op:"add_gap", course, skill (id or name), new?: true} (the student lacks a skill or fundamental: quests check it first until they solve it again; if no skill fits, the error lists the fundamentals, then new: true adds one)
 - {op:"add_wish", text, title, asked, missing, fix} (something StudyDesk can't do yet; see the wish rule below)
 - {op:"set_profile", school?, country?, program?, year?}
 - {op:"add_result", course, component, points, maxPoints, date, skills?: [skill ids]} (a real result from school; can't be undone)

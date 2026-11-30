@@ -8,7 +8,7 @@
 import type { GradeRules } from "../mastery/grades";
 import type { AssessmentResult, Day, GradeScale, Skill } from "../mastery/types";
 import type { Note } from "../chat/types";
-import type { Assignment, Focus, KeyDate, TimetableEntry, Topic } from "../quests/types";
+import type { Assignment, Focus, Gap, KeyDate, TimetableEntry, Topic } from "../quests/types";
 import type { QuestSettings } from "../quests/config";
 import type { NightlySettings, ScheduleInfo } from "../routine/nightly";
 
@@ -184,6 +184,8 @@ export type SemesterDraft = {
   focus?: Focus;
   /** Deep sweep dates the student asked for, by course id (they win over the organization agent's own dates). */
   sweepDates?: Record<string, Day>;
+  /** Gaps the tutor noticed in Ask (add_gap); quests check them first. */
+  gaps?: Gap[];
   createdAt: number;
   updatedAt: number;
 };

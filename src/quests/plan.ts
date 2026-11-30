@@ -188,10 +188,12 @@ export function planQuest(input: PlanInput): PlanResult {
     return false;
   };
 
-  // 1. Fundamentals that recent mistakes were traced back to.
-  for (const id of input.blockerSkillIds) {
+  // 1. Gaps the student showed in Ask (open until solved again, even if mastered before), then
+  //    fundamentals that recent mistakes were traced back to.
+  const gaps = (semester.gaps ?? []).filter((g) => !input.attempts.some((a) => a.skillId === g.skillId && a.verdict === "solved" && a.gradedAt > g.at)).map((g) => g.skillId);
+  for (const id of [...gaps, ...input.blockerSkillIds]) {
     const s = byId.get(id);
-    if (!s || s.courseId !== courseId || planned.has(id) || known(states.get(id))) continue;
+    if (!s || s.courseId !== courseId || planned.has(id) || (known(states.get(id)) && !gaps.includes(id))) continue;
     tryAdd(
       () => (gate.push(id), planned.add(id)),
       () => (gate.pop(), planned.delete(id)),

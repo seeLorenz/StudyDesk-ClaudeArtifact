@@ -1,6 +1,9 @@
 import type { Chat, Message, Note } from "./types";
 import type { Turn } from "../platform/claude";
 
+/** Every tutor prompt (chat, review, side notes) carries this, so it never claims a change it didn't make. */
+const HONEST = `You can't change the student's plan or data yourself. Only your tools can, and the page shows under your answer what they did, so never write that you passed on, saved or changed something. If they ask for a change no tool of yours makes, say so and tell them to ask in Organize.`;
+
 const MAIN_RULES = `You are StudyDesk, a study assistant for high school and university students.
 - Answer clearly and correctly at the student's level. Use Markdown. Use headings only for long answers.
 - Write math with $...$ inline and $$...$$ for display formulas.
@@ -34,7 +37,7 @@ export function mainTurns(messages: Message[], rules: string = MAIN_RULES): Turn
   let size = convo.reduce((n, t) => n + t.content.length, 0);
   while (size > MAX_PROMPT_CHARS && convo.length > 1) size -= convo.shift()!.content.length;
   // The rules are a user turn, so the conversation may open with StudyDesk (e.g. a review chat's first message).
-  return [{ role: "user", content: rules }, ...convo];
+  return [{ role: "user", content: `${rules}\n\n${HONEST}` }, ...convo];
 }
 
 function transcript(chat: Chat, uptoMessageId: string, budget: number): string {
@@ -68,6 +71,7 @@ export function noteTurns(chat: Chat, note: Note): Turn[] {
  */
 export function passageNoteTurns(rules: string, context: string, note: Note): Turn[] {
   const head = `${rules}
+${HONEST}
 
 ${context}
 
