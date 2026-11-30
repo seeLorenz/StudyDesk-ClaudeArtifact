@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-project-thread-sxkbct",
+  "branch": "claude/project-thread-sxkbct",
+  "notes": "Nightly run: red sidebar status until a night has run; nightly run refreshes Ask's example questions",
+  "dataVersion": 1,
+  "builtAt": "2026-11-30T21:18:45.744Z",
+  "commit": "20880f5e6420eb6e8020795608d1c035ee1358d9"
+}
