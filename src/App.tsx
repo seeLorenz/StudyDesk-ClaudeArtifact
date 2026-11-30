@@ -7,6 +7,7 @@ import { openStore, type ChatStore } from "./platform/store";
 import { QuestPage, type QuestCommand } from "./quests/QuestPage";
 import { OnboardingPage } from "./onboarding/OnboardingPage";
 import { openQuestStore } from "./platform/questStore";
+import { openRoutineStore } from "./platform/routineStore";
 import { aheadIsStale, readCalendarAhead } from "./platform/calendar";
 import { QUEST_CHANGED } from "./quests/times";
 import { syncStudyEntries } from "./platform/studyEntries";
@@ -117,6 +118,11 @@ export function App() {
   const [todoDock, setTodoDock] = useState<HTMLDivElement | null>(null);
   const [quote, setQuote] = useState<string | null>(null);
   const [status, setStatus] = useState<OrchStatus>({ needs: 0, notes: 0, nightly: "off", nightlyTime: null });
+  // Ask's example questions, picked by the nightly run for the student's courses.
+  const [starters, setStarters] = useState<string[]>();
+  useEffect(() => {
+    openRoutineStore().then((r) => r.loadRoutine()).then((d) => setStarters(d?.starters), () => undefined);
+  }, []);
   const [askSeed, setAskSeed] = useState<{ chatId: string; question: string } | null>(null);
   // The ⋯ menu: testing tools and a new semester.
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -395,7 +401,7 @@ export function App() {
             {status.nightly === "on" && status.nightlyTime
               ? `Nightly run at ${status.nightlyTime}`
               : status.nightly === "failed"
-                ? "Nightly run not set up"
+                ? "Nightly runs not set up yet"
                 : store?.mode === "local"
                   ? "Preview: saved in this browser"
                   : "Saved to your claude.ai account"}
@@ -472,7 +478,7 @@ export function App() {
             <QuestPage key={sem?.id ?? "none"} onStartSetup={() => go("setup")} command={command} />
           </div>
         )}
-        {shown === "chat" && <ChatView key={current.id} initial={current} save={save} onSaveError={onSaveError} autoSend={askSeed?.chatId === current.id ? askSeed.question : undefined} />}
+        {shown === "chat" && <ChatView key={current.id} initial={current} starters={starters} save={save} onSaveError={onSaveError} autoSend={askSeed?.chatId === current.id ? askSeed.question : undefined} />}
         {shown === "organize" && (
           <div className="organize" data-narrow={orgView} data-todo-hidden={todoHidden || undefined}>
             <div className="setup-switch organize-switch" role="tablist" aria-label="Show">

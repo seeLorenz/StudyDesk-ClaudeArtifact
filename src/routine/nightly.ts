@@ -28,6 +28,7 @@ import { claudeWriter, writeQuest } from "../quests/write";
 import { busyLines, calendarWant, pickTimes, studyEntries } from "../quests/times";
 import { applyShallow, applySweep, gradingFields, mergeGrading, outboxId, outboxOrder, type GradingOutbox, type OutboxDoc, type ShallowOutbox, type SweepOutbox } from "./apply";
 import { isPending, type DeferredAsk } from "./deferred";
+import { pickStarters } from "../chat/starters";
 import { nextOrgState, parseShallow, shallowTurns, sweepsDue, type OrgState, type ShallowResult } from "./org";
 
 /** What the page keeps about the nightly schedule, on the student's profile. */
@@ -75,6 +76,8 @@ export type RoutineDoc = {
   org: OrgState;
   /** The last 14 nights, newest last. */
   nights: NightLog[];
+  /** Ask's example questions, picked each night for the student's courses. */
+  starters?: string[];
   updatedAt: number;
 };
 
@@ -162,8 +165,10 @@ export async function runNightly(input: NightInput, d: DeferredAsk): Promise<Nig
   if (!settings.check) log.push("The courses' nightly check is turned off.");
   const grading = settings.grading ? gradeAll(input, records, semester, d, log) : Promise.resolve({ pending: false, attempts: [], reviews: [], boxes: [] as GradingOutbox[] });
   const org = settings.check && desk && desk.draft.status === "active" && desk.draft.courses.length ? organize(input, desk, routine.org, mastery, d, log) : Promise.resolve(null);
-  const [g, o] = await Promise.all([grading, org]);
-  if (g.pending || o?.pending) return { kind: "pending", log };
+  // Ask's example questions, in the same round: they follow the latest quest's parts.
+  const latest = records.reduce<QuestRecord | null>((a, r) => (!a || r.quest.date > a.quest.date ? r : a), null);
+  const [g, o, starters] = await Promise.all([grading, org, semester?.courses.length ? newStarters(semester, latest, d, log) : undefined]);
+  if (g.pending || o?.pending || starters === "pending") return { kind: "pending", log };
 
   // Grades: attempts and review items go straight to the mastery store (new
   // documents only); the quest's own record waits in the outbox for the page.
@@ -207,7 +212,7 @@ export async function runNightly(input: NightInput, d: DeferredAsk): Promise<Nig
 
   const night: NightLog = { day: today, status: "done", startedAt: now, finishedAt: null, lines: log, questId };
   const nights = [...routine.nights.filter((n) => n.day !== today), night].slice(-14);
-  writes.push({ path: ["routine"], data: plain({ org: orgState, nights, updatedAt: now } satisfies RoutineDoc), mode: "replace" });
+  writes.push({ path: ["routine"], data: plain({ org: orgState, nights, starters: starters ?? routine.starters, updatedAt: now } satisfies RoutineDoc), mode: "replace" });
   return { kind: "done", writes, log, night };
 }
 
@@ -371,6 +376,18 @@ async function studyTimes(input: NightInput, semester: Semester, quest: QuestRec
     if (isPending(e)) return "pending" as const;
     log.push(`Tomorrow's study times couldn't be picked (${(e as Error)?.message ?? String(e)}).`);
     return null;
+  }
+}
+
+/** Ask's example questions; on failure the old ones stay. */
+async function newStarters(semester: Semester, record: QuestRecord | null, d: DeferredAsk, log: string[]) {
+  try {
+    const s = await pickStarters(d.ask("Picking example questions for Ask"), { courses: semester.courses, quest: record?.quest.parts.map((p) => p.title) ?? [] });
+    return s.length ? s : undefined;
+  } catch (e) {
+    if (isPending(e)) return "pending" as const;
+    log.push(`Ask's example questions couldn't be refreshed (${(e as Error)?.message ?? String(e)}).`);
+    return undefined;
   }
 }
 

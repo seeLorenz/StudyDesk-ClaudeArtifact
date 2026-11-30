@@ -85,6 +85,12 @@ The Orchestrator sees the run's status, its settings, each course's next sweep a
 - **One part fails** (a grading answer that can't be read, a course reading that breaks off): that part is skipped and logged, the rest of the night goes on. Ungraded work stays for "Grade me early" or the next night; a failed sweep is tried again the next night.
 - **The run is fired twice** within a few hours: the second finds the night already done and stops.
 
+## Ask's example questions
+
+The empty Ask chat shows three example questions to click. Each night the run asks Claude for three new ones that fit the student's courses (each in its course's language) and the parts of their latest quest, and keeps them in the routine doc (`starters`); Ask shows those, or three generic ones before the first night. The call goes in the first round, next to grading, so it adds no round. If it fails, the old ones stay. Code: `src/chat/starters.ts`.
+
+*Rejected:* building them in code from skill names (reads like a template, not like a question a student would type), and waiting for tomorrow's quest (one more round on nights without calendar sync, for little gain since tomorrow usually continues today's quest).
+
 ## Study times in the calendar
 
 After writing tomorrow's quest, the nightly run asks Claude **when** the student should do it: Claude gets tomorrow's events from the page's latest calendar read, the quest's length and parts, and the StudyDesk chat's memory of the student (so "I study best in the evening" counts), and answers one to three blocks. Claude also gets the weekly timetable's slots for that weekday, so a lecture missing from the calendar still counts. Code then checks the times: a block that overlaps anything fixed (or, for today, starts in the past) is dropped, whatever Claude said. The plan is saved as `data/users/<uid>/calendarWant`. Only when the student follows their calendar (`calendarSync`).
