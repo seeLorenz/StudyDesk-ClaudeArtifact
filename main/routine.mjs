@@ -1142,7 +1142,7 @@ ${list}`,
       done: done.has("unsure")
     });
   }
-  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && d === today && done.has(k)).length;
+  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && toDay(new Date(d)) === today && done.has(k)).length;
   const groups = /* @__PURE__ */ new Map();
   for (const x of asksOf(draft, today)) if (done.has(x.key) || done.has(x.sub) || left-- > 0) groups.set(x.key, [...groups.get(x.key) ?? [], x.text]);
   for (const [key2, lines] of groups) {
@@ -1595,7 +1595,7 @@ function applyOps(desk0, ops, o) {
         const list = desk.draft.todoDone ?? [];
         const parent = target.key.split(":")[0];
         touch("todoDone", on ? [.../* @__PURE__ */ new Set([...list, target.key])] : list.filter((k) => k !== target.key && k !== parent));
-        if (on) touch("todoDoneOn", { ...desk.draft.todoDoneOn, [target.key]: toDay(new Date(now)) });
+        if (on) touch("todoDoneOn", { ...desk.draft.todoDoneOn, [target.key]: new Date(now).toISOString() });
         lines.push(on ? `To do: ticked off "${target.label}"` : `To do: "${target.label}" is open again`);
         break;
       }
