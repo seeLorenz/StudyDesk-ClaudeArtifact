@@ -147,7 +147,7 @@ export function setupTodo(draft: SemesterDraft, today: Day = toDay()): TodoItem[
 
   // Disagreements and questions, a few a day, nearest exam first. Exam dates
   // aren't listed: the Orchestrator checks each one in the two weeks before it.
-  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && d === today && done.has(k)).length;
+  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && toDay(new Date(d)) === today && done.has(k)).length;
   const groups = new Map<string, string[]>();
   for (const x of asksOf(draft, today)) if (done.has(x.key) || done.has(x.sub) || left-- > 0) groups.set(x.key, [...(groups.get(x.key) ?? []), x.text]);
 

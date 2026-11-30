@@ -9,7 +9,6 @@
 import { capabilityBlock, wishLink, WISH_FIELDS, type Wish } from "../agents/capabilities";
 import { courseFileList, filesOf, unsortedList } from "../lib/keep";
 import { uid } from "../chat/types";
-import { toDay } from "../mastery/days";
 import type { Turn } from "../platform/claude";
 import type { TimetableEntry } from "../quests/types";
 import type { DraftCourse, Profile, SemesterDraft, SetupMessage } from "./types";
@@ -279,7 +278,7 @@ export function applySheetUpdate(d: SemesterDraft, p: Profile, input: Record<str
     }
     draft.todoDone = [...done];
     const ticked = tickKeys.filter((k) => known.has(k));
-    draft.todoDoneOn = { ...draft.todoDoneOn, ...Object.fromEntries(ticked.map((k) => [k, toDay(new Date(now))])) };
+    draft.todoDoneOn = { ...draft.todoDoneOn, ...Object.fromEntries(ticked.map((k) => [k, new Date(now).toISOString()])) };
     if (ticked.length) notes.push(`Ticked off: ${ticked.join(", ")}.`);
   }
   const wish = input.wish as Wish | undefined;
