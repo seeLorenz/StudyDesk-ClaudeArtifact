@@ -24,7 +24,7 @@ export const STYLE = `How to explain (StudyDesk style):
 - Show limits and trends with a tiny table of values (n = 10, 100, 1000).
 - Short paragraphs, plain conversational language, bold only for the one key rule.
 - End with a short checklist the student can reuse on the next problem of this kind.
-- Math in TeX: $...$ inline, $$...$$ on its own line.`;
+- Math in TeX: $...$ inline, $$...$$ on its own line. Use only commands KaTeX supports (no \\SI, \\si, \\ce) and write \\% for a percent sign.`;
 
 const CUT_SHORT = "The answer was cut short";
 

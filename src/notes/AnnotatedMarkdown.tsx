@@ -1,7 +1,7 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Note } from "../chat/types";
-import { renderMarkdown } from "../lib/markdown";
+import { useMarkdown } from "../chat/Markdown";
 import { drawAnchor, placeHost } from "../lib/highlight";
 import { NoteCard } from "../chat/NoteCard";
 import type { PendingAttachment } from "../lib/files";
@@ -48,7 +48,7 @@ export const AnnotatedMarkdown = memo(function AnnotatedMarkdown({
   const hostsRef = useRef(new Map<string, HTMLDivElement>());
   const [open, setOpen] = useState<Array<{ id: string; host: HTMLDivElement }>>([]);
   const [missing, setMissing] = useState<string[]>([]);
-  const html = useMemo(() => renderMarkdown(text), [text]);
+  const html = useMarkdown(text);
   const anchorKey = notes.map(({ note, number }) => `${note.id}:${number}:${note.collapsed}:${note.nth}:${note.quote.length}`).join("|");
 
   useLayoutEffect(() => {
