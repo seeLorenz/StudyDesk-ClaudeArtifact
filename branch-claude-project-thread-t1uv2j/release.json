@@ -1,8 +1,0 @@
-{
-  "version": "branch-claude-project-thread-t1uv2j",
-  "branch": "claude/project-thread-t1uv2j",
-  "notes": "Formulas: tell Claude to use KaTeX-only commands, and let Claude repair a formula that still fails",
-  "dataVersion": 1,
-  "builtAt": "2026-11-30T22:19:23.033Z",
-  "commit": "4d1aa1ec2542d16907a3b6808784f6e856778ded"
-}
