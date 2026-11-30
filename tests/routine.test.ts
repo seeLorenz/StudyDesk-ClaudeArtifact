@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callId, deferredAsk, isPending } from "../src/routine/deferred";
-import { runNightly, type NightInput, type NightResult } from "../src/routine/nightly";
+import { runNightly, type NightInput, type NightResult, type RoutineDoc } from "../src/routine/nightly";
 import { applyShallow, applySweep, mergeGrading, outboxOrder, type GradingOutbox, type OutboxDoc, type ShallowOutbox } from "../src/routine/apply";
 import { clampSweep, nextOrgState, parseShallow, shallowTurns, sweepsDue } from "../src/routine/org";
 import { nightlyCron, scheduleFits, schedulePrompt } from "../src/platform/schedule";
@@ -21,6 +21,7 @@ const NOW = Date.UTC(2026, 10, 3, 21, 0);
 async function answer(label: string, turns: Turn[]): Promise<string> {
   const last = turns[turns.length - 1].content;
   if (label.startsWith("Grading")) return sampleGradingAsk(turns);
+  if (label.startsWith("Picking example questions")) return "1. Why does a geometric series converge?\n- How do I find a derivative?\nWhat is a limit?";
   if (label.startsWith("Picking tomorrow's study times")) return last.includes("10:00-11:00 Lecture") && last.includes("13:00-14:30 Calculus 1 exercise class") ? "Best: 13:00-14:00 (clashes) and 15:00-16:00 and 16:15-16:30" : "none";
   if (label.startsWith("Tonight's short check"))
     return `=== CHANGES ===\n[{"op":"set_exam_date","course":"c1","title":"Final exam","date":"2027-02-12","kind":"exam","source":"course page"}]\n=== QUESTIONS ===\nnone\n=== NEXT DEEP SWEEP ===\nc1: 2026-11-20\n=== NOTE ===\nThe final exam moved to 12 Feb.`;
@@ -133,6 +134,8 @@ describe("the nightly run", () => {
     expect(Object.values(box.work).some((w) => "answerText" in w)).toBe(false);
     const quest = result.writes.find((w) => w.path[1] === "records")!.data as unknown as QuestRecord;
     expect(quest.quest.date).toBe("2026-11-04");
+    const routine = result.writes.find((w) => w.path.join("/") === "routine")!.data as unknown as RoutineDoc;
+    expect(routine.starters).toEqual(["Why does a geometric series converge?", "How do I find a derivative?", "What is a limit?"]);
     expect(quest.quest.parts.every((p) => (p.kind === "learn" ? p.body : p.problems.every((q) => q.prompt || q.answerKey)))).toBe(true);
     // the routine document comes last, and marks the night done
     expect(paths[paths.length - 1]).toBe("routine");

@@ -886,7 +886,9 @@ export function OrchestratorPanel(props: Props) {
   const repoStep = ready && nightly === "on" && !nightRan;
   const needs = state.notifications.filter((n) => n.seenAt === null && n.kind === "needs_answer").length + state.confirms.filter((c) => c.status === "waiting").length + (repoStep ? 1 : 0);
   const nightlyTime = profile?.schedule || nightly === "failed" ? nightlySettings(profile?.nightly).time : null;
-  useEffect(() => onStatus({ needs, notes: unseen, nightly, nightlyTime }), [needs, unseen, nightly, nightlyTime, onStatus]);
+  // Red until a night has run: a task without the repository never runs.
+  const shownNightly = nightly === "on" && !nightRan ? "failed" : nightly;
+  useEffect(() => onStatus({ needs, notes: unseen, nightly: shownNightly, nightlyTime }), [needs, unseen, shownNightly, nightlyTime, onStatus]);
   useEffect(() => {
     if (open && unseen) saveState((s) => ({ ...s, notifications: s.notifications.map((n) => (n.seenAt === null ? { ...n, seenAt: Date.now() } : n)) }));
   }, [open, unseen, saveState]);

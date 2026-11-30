@@ -20,6 +20,8 @@ type Props = {
   placeholder?: string;
   /** A question to send as soon as the chat opens (handed over from the StudyDesk chat). */
   autoSend?: string;
+  /** Example questions for the empty chat (the nightly run's, for the student's courses). */
+  starters?: string[];
 };
 
 const STARTERS = [
@@ -28,7 +30,7 @@ const STARTERS = [
   "What caused the French Revolution? Keep it to the main causes",
 ];
 
-export function ChatView({ initial, save, onSaveError, rules, placeholder, autoSend }: Props) {
+export function ChatView({ initial, save, onSaveError, rules, placeholder, autoSend, starters }: Props) {
   const [chat, setChat] = useState<Chat>(initial);
   const chatRef = useRef(chat);
   chatRef.current = chat;
@@ -231,7 +233,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
               <strong> select it and press Reply</strong>. The answer opens in a side note, so the main chat stays clean.
             </p>
             <div className="starters">
-              {STARTERS.map((s) => (
+              {(starters?.length ? starters : STARTERS).map((s) => (
                 <button key={s} type="button" onClick={() => sendMain(s, [])}>
                   {s}
                 </button>

@@ -45,7 +45,7 @@ Learning things (mistake review, feedback on answers) stay on Today and never go
 
 ## Sidebar footer and ⋯ menu
 
-The footer shows whether the nightly run is set up and at what time. The ⋯ menu holds "Start a new semester" and the testing tools (build a new quest for today, restart the sample semester), so they're out of the way of normal use.
+The footer shows whether the nightly run is set up and at what time: a green dot and "Nightly run at 22:00" only once a night has actually run; until then a red dot and "Nightly runs not set up yet" (2026-11-30). A task without the repository attached fires every night but stops at once, so "a task exists" isn't proof; a night log is, the same proof the "Turn on the nightly run" To do uses. The ⋯ menu holds "Start a new semester" and the testing tools (build a new quest for today, restart the sample semester), so they're out of the way of normal use.
 
 ## Focus mode
 
