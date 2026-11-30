@@ -168,8 +168,8 @@ export type SemesterDraft = {
   notes?: Note[];
   /** To-do items on the done screen the student ticked off ("upload", "q-<courseId>"). */
   todoDone?: string[];
-  /** The day each of those was ticked, so only a few new questions come each day. */
-  todoDoneOn?: Record<string, Day>;
+  /** When each of those was ticked (ISO time; plain days before v1.2.3): only a few new questions come each day, and ticked ones fold away after 5 minutes. */
+  todoDoneOn?: Record<string, string>;
   /** The one-time trim of disagreements and questions ran (todo.ts, openAsks). */
   asksTrimmed?: boolean;
   /** The student chose to set up without cloud sessions for now. */

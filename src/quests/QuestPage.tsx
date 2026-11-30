@@ -91,6 +91,9 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong.";
 }
 
+/** Done quests shown at first, and how many more each "Show more" adds. */
+const ARCHIVE_FIRST = 3;
+const ARCHIVE_MORE = 10;
 const WEEKDAY = (day: string) => new Date(`${day}T12:00`).toLocaleDateString("en", { weekday: "long" });
 
 /** A testing tool picked in the sidebar's menu; `id` changes each time it's picked. */
@@ -254,6 +257,8 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
     return null;
   }, [archive, data]);
   const [openArchived, setOpenArchived] = useState<string | null>(null);
+  // Only the newest few done quests render; older ones come in pages, so a long semester stays light.
+  const [archiveShown, setArchiveShown] = useState(ARCHIVE_FIRST);
   const [reviewOpen, setReviewOpen] = useState(false);
 
   const build = useCallback(
@@ -574,7 +579,7 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
         <section className="archive" aria-label="Done quests">
           <h2 className="archive-h">Done quests</h2>
           <div className="overview">
-            {archive.map((r) => {
+            {archive.slice(0, archiveShown).map((r) => {
               const isOpen = openArchived === r.quest.id;
               const course = data.semester.courses.find((c) => c.id === r.quest.courseId);
               const probs = r.quest.parts.flatMap((p) => (p.kind === "learn" ? [] : p.problems));
@@ -614,6 +619,12 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
               );
             })}
           </div>
+          {archive.length > archiveShown && (
+            <button type="button" className="setup-todo-done archive-more" onClick={() => setArchiveShown(archiveShown + ARCHIVE_MORE)}>
+              <span>{archive.length - archiveShown} older</span>
+              Show {Math.min(ARCHIVE_MORE, archive.length - archiveShown)} more
+            </button>
+          )}
         </section>
       )}
 

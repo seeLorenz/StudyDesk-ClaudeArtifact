@@ -4340,3 +4340,6 @@ input::placeholder {
   color: var(--ink-2);
   text-decoration: line-through;
 }
+.archive-more {
+  margin-top: 10px;
+}
