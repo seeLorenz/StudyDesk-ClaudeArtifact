@@ -97,9 +97,13 @@ export type Semester = {
   questSettings?: QuestSettings;
   /** Quests stick to this course until `until` (inclusive), set through the Orchestrator ("only math until the exam"). */
   focus?: Focus;
+  /** Gaps the student showed outside a quest (Ask); each stays open until the skill is solved after it. */
+  gaps?: Gap[];
 };
 
 export type Focus = { courseId: string; until: Day };
+
+export type Gap = { skillId: string; at: number };
 
 // ---------- the quest itself ----------
 

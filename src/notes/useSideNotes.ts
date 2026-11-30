@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Note } from "../chat/types";
-import { uid } from "../chat/types";
+import { markLast, uid } from "../chat/types";
 import type { PendingAttachment } from "../lib/files";
 import type { Anchor } from "../lib/highlight";
 import { askClaude, errorCopy, type AskError, type Turn } from "../platform/claude";
@@ -50,7 +50,7 @@ export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) 
       ctl.current = c;
       setBusyNoteId(noteId);
       try {
-        const tools = await tutorTools("a side note");
+        const tools = await tutorTools("a side note", (line) => patch(noteId, (n) => markLast(n, line)));
         const answer = await askClaude(turnsRef.current(note), { signal: c.signal, images, tools, onText: (t) => setLast(noteId, { text: t }) });
         setLast(noteId, { text: answer });
       } catch (e) {
@@ -64,7 +64,7 @@ export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) 
         setTimeout(() => settledRef.current?.(), 0);
       }
     },
-    [setLast],
+    [setLast, patch],
   );
 
   const ask = useCallback(

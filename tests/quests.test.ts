@@ -89,6 +89,19 @@ describe("planQuest", () => {
   });
 });
 
+describe("gaps from Ask", () => {
+  const gapSem = { ...sem, gaps: [{ skillId: "sk_nth-root-limits", at: 100 }] };
+  const solved = (gradedAt: number): Attempt => ({ id: `a${gradedAt}`, skillId: "sk_nth-root-limits", questId: null, part: "practice", day: TUE, verdict: "solved", points: 1, maxPoints: 1, hintsUsed: 0, sawWorkedExample: false, activeSeconds: 60, startedAt: gradedAt, gradedAt });
+  const gate = (semester: typeof sem, attempts: Attempt[]) => (plan({ semester, attempts }).parts.find((p) => p.kind === "practice") as ProblemPart).problems.map((p) => p.skillId);
+
+  it("checks an open gap first, until the skill is solved after it was noted", () => {
+    expect(gate(gapSem, [solved(50)])[0]).toBe("sk_nth-root-limits");
+    expect(gate(sem, [])[0]).toBe("sk_factorial-quotients");
+    expect(gate(gapSem, [])[0]).toBe("sk_nth-root-limits");
+    expect(gate(gapSem, [solved(150)])).toEqual(gate(sem, [solved(150)]));
+  });
+});
+
 describe("exams shape the quest", () => {
   const allDone = new Set(sem.assignments.flatMap((a) => a.tasks.map((t) => t.id)));
   const examSem = (skillIds: string[], days = 3, questSettings = {}) => ({

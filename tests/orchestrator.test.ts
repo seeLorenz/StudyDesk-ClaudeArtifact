@@ -136,6 +136,21 @@ describe("changes", () => {
     expect(canUndo(yes.desk, yes.change!)).toBe(true);
   });
 
+  it("logs a gap: an existing skill, or a new fundamental only after seeing the list", () => {
+    const hit = applyOps(desk(), [{ op: "add_gap", course: "Analysis 1", skill: "grenzwerte" }], { studentWords: "", now: 5 });
+    expect(hit.desk.draft.gaps).toEqual([{ skillId: "c1-s1", at: 5 }]);
+    expect(hit.change!.lines).toEqual(["Gap in Analysis 1: Grenzwerte, next quests check it"]);
+    const miss = applyOps(desk(), [{ op: "add_gap", course: "c1", skill: "Doppelbrüche" }], { studentWords: "", now: 5 });
+    expect(miss.change).toBeNull();
+    expect(miss.errors[0]).toMatch(/no skill "Doppelbrüche".*new: true/);
+    const add = applyOps(desk(), [{ op: "add_gap", course: "c1", skill: "Doppelbrüche", new: true }], { studentWords: "", now: 5 });
+    const f = add.desk.draft.results.c1.skills.at(-1)!;
+    expect([f.name, f.isFundamental, f.tier]).toEqual(["Doppelbrüche", true, 5]);
+    expect(add.desk.draft.gaps).toEqual([{ skillId: f.id, at: 5 }]);
+    const u = undoChange(add.desk, add.change!);
+    expect(u.ok && [u.desk.draft.results.c1.skills.length, u.desk.draft.gaps]).toEqual([2, undefined]);
+  });
+
   it("records a result as attempts and can't undo it", () => {
     const r = applyOps(desk(), [{ op: "add_result", course: "c1", component: "Quiz 1", points: 18, maxPoints: 24, date: "2026-11-18", skills: ["c1-s1", "x"] }], { studentWords: "", now: 1 });
     expect(r.attempts.map((a) => [a.skillId, a.verdict, a.part])).toEqual([["c1-s1", "solved", "assessment"]]);

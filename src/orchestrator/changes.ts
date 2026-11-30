@@ -450,6 +450,31 @@ export function applyOps(
         lines.push(`Noted${c ? ` for ${c.name}` : ""}: "${text}"`);
         break;
       }
+      case "add_gap": {
+        // A gap the tutor noticed: an existing skill, or a new fundamental once Claude saw the list and found none.
+        const c = course(op);
+        const r = c && result(c);
+        if (!c || !r) {
+          if (c) errors.push(`add_gap: ${c.name} isn't read yet.`);
+          break;
+        }
+        const ref = str(op.skill).toLowerCase();
+        let skill = r.skills.find((s) => s.id.toLowerCase() === ref || s.name.toLowerCase() === ref);
+        if (!skill && op.new !== true) {
+          const fund = r.skills.filter((s) => s.isFundamental).map((s) => `${s.id}: ${s.name}`);
+          errors.push(`add_gap: no skill "${str(op.skill)}" in ${c.name}. Its fundamentals: ${fund.join("; ") || "none"}. Use one of these ids if it's the same skill, otherwise new: true.`);
+          break;
+        }
+        if (!skill) {
+          if (!ref) break;
+          skill = { id: `f_${uid().slice(0, 6)}`, courseId: c.id, topicId: r.skills.find((s) => s.isFundamental)?.topicId ?? r.topics[0]?.id ?? "", name: str(op.skill), difficulty: "normal", isFundamental: true, prereqSkillIds: [], tier: scale().worst, weight: 1, estMinutes: 3 };
+          touch(`results.${c.id}.skills`, [...r.skills, skill]);
+        }
+        const id = skill.id;
+        touch("gaps", [...(desk.draft.gaps ?? []).filter((g) => g.skillId !== id), { skillId: id, at: now }]);
+        lines.push(`Gap in ${c.name}: ${skill.name}, next quests check it`);
+        break;
+      }
       case "set_calendar_live": {
         const v = op.on === true || op.on === "true" ? true : op.on === false || op.on === "false" ? false : null;
         if (v === null) {

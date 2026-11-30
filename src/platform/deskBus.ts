@@ -12,7 +12,8 @@ import type { PendingAttachment } from "../lib/files";
 /**
  * say: a message for the StudyDesk chat to show, e.g. a to-do item started on the setup page.
  * ask: a message the student wrote to StudyDesk on another screen (the Courses page), sent as if typed in its chat.
- * op: a change the student made with one tap (e.g. "Belongs here"), applied by the Orchestrator without a chat turn.
+ * op: a change applied by the Orchestrator without a chat turn: a tap (e.g. "Belongs here") or a gap the tutor noticed.
+ *     `done` hears what really happened, so the sender only reports that.
  */
 export type Topics = {
   draft: SemesterDraft;
@@ -20,7 +21,7 @@ export type Topics = {
   semester: Semester;
   say: string;
   ask: { text: string; files: PendingAttachment[]; quote?: string };
-  op: { ops: Array<Record<string, unknown>>; words: string };
+  op: { ops: Array<Record<string, unknown>>; words: string; done?: (r: { lines: string[]; errors: string[] }) => void };
 };
 type Listener<K extends keyof Topics> = (value: Topics[K], from: string) => void;
 

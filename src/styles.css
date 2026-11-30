@@ -490,6 +490,15 @@ sup.sd-ref {
     animation: none;
   }
 }
+/* What a tutor tool really did (remark passed on, gap saved): quiet, under the answer. */
+.tool-mark {
+  margin: 6px 0 0;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.tool-mark::before {
+  content: "✓ ";
+}
 .error-line {
   margin: 8px 0 0;
   color: var(--danger);

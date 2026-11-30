@@ -914,13 +914,13 @@ export function OrchestratorPanel(props: Props) {
       stopAsk();
     };
   }, []);
-  // One-tap changes from other screens ("Belongs here" on the Courses page).
+  // Changes from other screens: one tap ("Belongs here" on the Courses page), or a gap the tutor noticed.
   useEffect(
     () =>
       subscribe("op", "orch", (o) =>
         void applyChange(o.ops, o.words, true)
-          .then((r) => r.errors.length && setError(r.errors.join(" ")))
-          .catch((e) => setError(message(e))),
+          .then((r) => (o.done ? o.done({ lines: r.change?.lines ?? [], errors: r.errors }) : r.errors.length && setError(r.errors.join(" "))))
+          .catch((e) => (o.done ? o.done({ lines: [], errors: [message(e)] }) : setError(message(e)))),
       ),
     [applyChange],
   );
