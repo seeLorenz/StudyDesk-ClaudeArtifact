@@ -1,8 +1,8 @@
 {
   "version": "branch-claude-project-thread-qax1q4",
   "branch": "claude/project-thread-qax1q4",
-  "notes": "Nightly auto-update: plainer early return",
+  "notes": "Nightly run: one task at a time, and the chat knows the environment setup",
   "dataVersion": 1,
-  "builtAt": "2026-12-01T11:40:27.125Z",
-  "commit": "fe4254a760c7c87a7407644734e6f1a600265047"
+  "builtAt": "2026-12-01T11:50:29.529Z",
+  "commit": "fe18f080096db480a0df82cc69cb7822a1c15c29"
 }
