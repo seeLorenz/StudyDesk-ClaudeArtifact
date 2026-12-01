@@ -4365,7 +4365,7 @@ input::placeholder {
 /* ---------- interactive graphs (design/graphs.md) ---------- */
 .sd-graph {
   margin: 0 0 1.1em;
-  max-width: 640px;
+  max-width: 560px;
   font-family: var(--font-ui);
   user-select: none;
 }

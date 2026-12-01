@@ -43,8 +43,8 @@ function draw(box: HTMLElement, g: Graph): void {
   const key = box.dataset.graph!;
   const env: Env = saved.get(key) ?? Object.fromEntries(g.sliders.map((s) => [s.name, s.value]));
   saved.set(key, env);
-  const W = Math.round(Math.min(640, Math.max(280, box.clientWidth || 520)));
-  const H = Math.round(W * 0.56);
+  const W = Math.round(Math.min(560, Math.max(280, box.clientWidth || 520)));
+  const H = Math.round(W * 0.5);
   const [x0, x1] = g.x;
   const [y0, y1] = g.y;
   const sx = (x: number) => ((x - x0) / (x1 - x0)) * W;
