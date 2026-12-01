@@ -1,7 +1,7 @@
 {
-  "version": "v1.2.3",
-  "notes": "\"Explain it\" parts have you explain a skill that's coming back in your own words, graded for gaps. Study plans are if-then plans: calendar entries say when, where and which part to open. Ask no longer scrolls the page past its content, formulas stick to KaTeX commands and Claude repairs one that still fails, note follow-ups show as bubbles, and Ask reports only real hand-offs and logs gaps on its own. Ticked to-dos fold away after 5 minutes, and the Done quests list is paged. The sidebar shows the nightly run in red until a night has run, each night refreshes Ask's example questions, and To do reminds you to attach the repo to the nightly run. New transparent SD logo.",
+  "version": "v1.2.4",
+  "notes": "The nightly run works for every student: you make one \"StudyDesk\" cloud environment, StudyDesk moves the nightly task onto it, and you no longer need to attach a repo or have a GitHub account. To do walks you through making the environment, with the real button labels. StudyDesk now updates itself at night: once the night's results are saved, a newer release is installed the same way the Update button does it, with a backup and Go back. It's on by default, and you can turn it off in the version panel or in the chat. Nightly quests teach the basics an exam needs first instead of skipping those exam skills, and if the picked course has nothing to plan, the course with the next deadline or exam gets the day, so a night no longer ends with \"Nothing to do tomorrow\".",
   "dataVersion": 1,
-  "builtAt": "2026-12-01T05:48:21.075Z",
-  "commit": "36a201070b855f8013317be0439ab797cd403922"
+  "builtAt": "2026-12-01T12:32:16.032Z",
+  "commit": "64ac79714cd594926633f36e71b130a7d7f4fe60"
 }

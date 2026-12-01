@@ -1,0 +1,7 @@
+{
+  "version": "v1.2.4",
+  "notes": "The nightly run works for every student: you make one \"StudyDesk\" cloud environment, StudyDesk moves the nightly task onto it, and you no longer need to attach a repo or have a GitHub account. To do walks you through making the environment, with the real button labels. StudyDesk now updates itself at night: once the night's results are saved, a newer release is installed the same way the Update button does it, with a backup and Go back. It's on by default, and you can turn it off in the version panel or in the chat. Nightly quests teach the basics an exam needs first instead of skipping those exam skills, and if the picked course has nothing to plan, the course with the next deadline or exam gets the day, so a night no longer ends with \"Nothing to do tomorrow\".",
+  "dataVersion": 1,
+  "builtAt": "2026-12-01T12:32:16.032Z",
+  "commit": "64ac79714cd594926633f36e71b130a7d7f4fe60"
+}
