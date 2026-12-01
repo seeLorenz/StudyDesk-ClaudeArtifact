@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import katex from "katex";
 import { anchorFromRange, drawAnchor, findNth, occurrenceIndex } from "../src/lib/highlight";
 
 function body(html: string) {
@@ -86,6 +87,23 @@ describe("notes inside the message", () => {
     const r = document.createRange();
     r.selectNodeContents(el.querySelector("p")!);
     expect(readableText(r)).toBe("use $x^3$ here");
+  });
+
+  it("reads part of a formula as TeX in reading order", () => {
+    const el = body(`<p>so ${katex.renderToString("U = \\frac{f}{2} nRT + x_i^2 + \\sqrt{a}")}</p>`);
+    const glyph = (t: string) => Array.from(el.querySelectorAll(".katex-html .mord")).find((n) => n.textContent === t && !n.children.length)!.firstChild!;
+    const r = document.createRange();
+    // KaTeX puts the denominator first in the page, so a drag over f/2 runs from "2" to "f".
+    r.setStart(glyph("2"), 0);
+    r.setEnd(glyph("f"), 1);
+    expect(readableText(r)).toBe("$\\frac{f}{2}$");
+    r.setStart(glyph("x"), 0);
+    r.setEnd(glyph("a"), 1);
+    expect(readableText(r)).toBe("$x^{2}_{i}+\\sqrt{a}$");
+    // From the text before into the formula.
+    r.setStart(el.querySelector("p")!.firstChild!, 0);
+    r.setEnd(glyph("f"), 1);
+    expect(readableText(r)).toBe("so $U=\\frac{f}{2}$");
   });
 });
 

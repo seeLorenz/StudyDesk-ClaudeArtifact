@@ -29,22 +29,65 @@ function offsetIn(root: HTMLElement, node: Node, offset: number): number {
   return frag.textContent?.length ?? 0;
 }
 
+const katexOf = (n: Node) => (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest(".katex");
+
+/** A vertical stack in KaTeX's HTML (fraction, sub/superscript, root): its selected rows, highest first. */
+function rows(el: Element, range: Range) {
+  return Array.from(el.querySelector(".vlist")?.children ?? [], (r) => ({
+    tex: texOfHtml(r, range).trim(),
+    lift: -(parseFloat((r as HTMLElement).style.top) || 0) - (parseFloat(r.querySelector<HTMLElement>(".pstrut")?.style.height ?? "") || 0),
+  }))
+    .filter((r) => r.tex)
+    .sort((a, b) => b.lift - a.lift);
+}
+
+/**
+ * TeX for the selected part of KaTeX's visual HTML. A formula cut by the
+ * selection edge has no TeX source of its own, and its plain text is out of
+ * reading order: KaTeX puts a fraction's denominator first, so f/2 read "2f".
+ */
+function texOfHtml(n: Node, range: Range): string {
+  if (!range.intersectsNode(n)) return "";
+  if (n.nodeType === 3) {
+    const t = n.textContent ?? "";
+    return t.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : t.length).replace(/\u200b/g, "");
+  }
+  if (!(n instanceof Element) || n.matches(".pstrut, .frac-line, .vlist-s, svg")) return "";
+  if (n.matches(".mfrac")) {
+    const r = rows(n, range);
+    return r.length === 2 ? `\\frac{${r[0].tex}}{${r[1].tex}}` : (r[0]?.tex ?? "");
+  }
+  if (n.matches(".msupsub")) return rows(n, range).map((r) => `${r.lift > 0 ? "^" : "_"}{${r.tex}}`).join("");
+  if (n.matches(".sqrt")) return `\\sqrt{${rows(n, range).map((r) => r.tex).join("")}}`;
+  return Array.from(n.childNodes, (c) => texOfHtml(c, range)).join("");
+}
+
+/** The selected part of a formula, as $TeX$. */
+function cutTex(k: Element, range: Range): string {
+  const tex = texOfHtml(k.querySelector(".katex-html") ?? k, range).trim();
+  return tex && `$${tex}$`;
+}
+
 /**
  * The selection as a person reads it: math becomes its TeX source ($x^3 + 4$)
  * instead of KaTeX's doubled screen-reader and visual text.
  */
 export function readableText(range: Range, keepLines = false): string {
+  const kStart = katexOf(range.startContainer);
+  const kEnd = katexOf(range.endContainer);
+  // Inside one formula the copy below holds no whole formula to read from.
+  if (kStart && kStart === kEnd) return cutTex(kStart, range);
   const frag = range.cloneContents();
   // Keep blocks apart ("Step 2" and the paragraph under it must not run together).
   frag.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr, .katex-display").forEach((b) => b.append("\n"));
   frag.querySelectorAll(NOTE_HOST).forEach((n) => n.remove());
-  frag.querySelectorAll(".katex").forEach((k) => {
-    const tex = k.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
-    const visual = k.querySelector(".katex-html")?.textContent ?? k.textContent ?? "";
-    k.replaceWith(document.createTextNode(tex ? `$${tex.trim()}$` : visual));
+  const ks = frag.querySelectorAll(".katex");
+  ks.forEach((k, i) => {
+    // A formula cut by the selection edge: read the selected part from the page.
+    const cut = i === 0 && kStart ? kStart : i === ks.length - 1 && kEnd ? kEnd : null;
+    const tex = k.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim();
+    k.replaceWith(cut ? cutTex(cut, range) : tex ? `$${tex}$` : (k.querySelector(".katex-html") ?? k).textContent ?? "");
   });
-  // A formula cut by the selection edge: keep only its visual part.
-  frag.querySelectorAll(".katex-mathml").forEach((n) => n.remove());
   const text = frag.textContent ?? "";
   return keepLines
     ? text.replace(/[^\S\n]+/g, " ").replace(/ *\n[\s]*/g, "\n").trim()
@@ -126,7 +169,7 @@ export function drawAnchor(root: HTMLElement, noteId: string, anchor: Anchor, nu
   const ref = document.createElement("sup");
   ref.className = "sd-ref";
   ref.dataset.note = noteId;
-  ref.textContent = String(number);
+  ref.append(Object.assign(document.createElement("span"), { textContent: String(number) }));
   last.after(ref);
   return true;
 }
@@ -174,7 +217,6 @@ export type PassageContext = {
  * widened to the whole formula for the excerpt.
  */
 export function passageContext(root: HTMLElement, range: Range): PassageContext {
-  const katexOf = (n: Node) => (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest(".katex");
   const wide = range.cloneRange();
   const kStart = katexOf(range.startContainer);
   const kEnd = katexOf(range.endContainer);

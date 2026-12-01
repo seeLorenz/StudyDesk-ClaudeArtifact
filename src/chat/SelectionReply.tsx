@@ -145,7 +145,7 @@ export function SelectionReply({ scope, disabled, onAsk }: Props) {
             title="Tell Organize about this (change a date, plan, homework…)"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
-              askStudyDesk(pending.range.toString());
+              askStudyDesk(pending.anchor.label);
               window.getSelection()?.removeAllRanges();
               close();
             }}
