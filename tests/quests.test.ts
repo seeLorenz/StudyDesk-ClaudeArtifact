@@ -131,6 +131,19 @@ describe("exams shape the quest", () => {
     expect(plan({ semester: two(3) }).courseId).toBe("calc"); // Sheet 4 is due tomorrow
     expect(plan({ semester: two(1) }).courseId).toBe("lin");
   });
+
+  it("teaches an exam skill's unknown prerequisites first instead of skipping it", () => {
+    // The comparison test builds on the geometric series, which builds on the definition; none is known yet.
+    const q = plan({ semester: examSem(["sk_comparison"]), doneTaskIds: allDone, budgetOverride: 120 });
+    expect(skillsOf(q)).toEqual(["sk_series-def", "sk_geometric", "sk_comparison"]);
+  });
+
+  it("gives the day to the next course when the picked one has nothing to do", () => {
+    const empty = { ...sem.courses[0], id: "orient", name: "Orientation" };
+    const q = plan({ semester: { ...sem, courses: [empty, ...sem.courses], assignments: [] } });
+    expect(q.courseId).toBe("calc");
+    expect(planQuest({ ...base, semester: { ...sem, courses: [empty, ...sem.courses], assignments: [] }, courseId: "orient" }).kind).toBe("nothing_to_do");
+  });
 });
 
 describe("helpers", () => {
