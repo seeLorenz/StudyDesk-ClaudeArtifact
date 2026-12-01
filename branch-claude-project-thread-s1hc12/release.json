@@ -1,8 +1,8 @@
 {
   "version": "branch-claude-project-thread-s1hc12",
   "branch": "claude/project-thread-s1hc12",
-  "notes": "Send part of a formula as TeX; float the note badge without moving text",
+  "notes": "Note badge: scale with the text and sit above the letters",
   "dataVersion": 1,
-  "builtAt": "2026-12-01T16:15:38.375Z",
-  "commit": "9c9f85aa9b4434a3262234a29cd933d0287c3acf"
+  "builtAt": "2026-12-01T17:15:40.202Z",
+  "commit": "d30bce14ad801599218fece945b7f53bd08fed94"
 }
