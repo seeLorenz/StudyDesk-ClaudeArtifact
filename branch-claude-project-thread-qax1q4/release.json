@@ -1,8 +1,8 @@
 {
   "version": "branch-claude-project-thread-qax1q4",
   "branch": "claude/project-thread-qax1q4",
-  "notes": "Nightly run: run in the student's own StudyDesk cloud environment instead of an attached repo",
+  "notes": "Nightly auto-update: plainer early return",
   "dataVersion": 1,
-  "builtAt": "2026-12-01T11:35:54.022Z",
-  "commit": "10a7ab478d02da32bef88ee5fcf145255793179d"
+  "builtAt": "2026-12-01T11:40:27.125Z",
+  "commit": "fe4254a760c7c87a7407644734e6f1a600265047"
 }
