@@ -356,7 +356,7 @@ const STYLE = `How to explain (StudyDesk style):
 - Show limits and trends with a tiny table of values (n = 10, 100, 1000).
 - Short paragraphs, plain conversational language, bold only for the one key rule.
 - End with a short checklist the student can reuse on the next problem of this kind.
-- Math in TeX: $...$ inline, $$...$$ on its own line.`;
+- Math in TeX: $...$ inline, $$...$$ on its own line. Use only commands KaTeX supports (no \\SI, \\si, \\ce) and write \\% for a percent sign.`;
 const CUT_SHORT$1 = "The answer was cut short";
 function parseSections(text) {
   const out = /* @__PURE__ */ new Map();
@@ -997,7 +997,8 @@ function buildSemester(draft, profile, now = Date.now()) {
     catalog: res.flatMap((r) => r.catalog),
     daysOff: (draft.daysOff ?? []).map((d) => d.date),
     questSettings: draft.questSettings,
-    focus: draft.focus
+    focus: draft.focus,
+    gaps: draft.gaps
   };
 }
 function dedupe(skills) {
@@ -1549,6 +1550,30 @@ function applyOps(desk0, ops, o) {
         }
         fact(c, text);
         lines.push(`Noted${c ? ` for ${c.name}` : ""}: "${text}"`);
+        break;
+      }
+      case "add_gap": {
+        const c = course(op);
+        const r = c && result(c);
+        if (!c || !r) {
+          if (c) errors.push(`add_gap: ${c.name} isn't read yet.`);
+          break;
+        }
+        const ref = str(op.skill).toLowerCase();
+        let skill = r.skills.find((s) => s.id.toLowerCase() === ref || s.name.toLowerCase() === ref);
+        if (!skill && op.new !== true) {
+          const fund = r.skills.filter((s) => s.isFundamental).map((s) => `${s.id}: ${s.name}`);
+          errors.push(`add_gap: no skill "${str(op.skill)}" in ${c.name}. Its fundamentals: ${fund.join("; ") || "none"}. Use one of these ids if it's the same skill, otherwise new: true.`);
+          break;
+        }
+        if (!skill) {
+          if (!ref) break;
+          skill = { id: `f_${uid().slice(0, 6)}`, courseId: c.id, topicId: r.skills.find((s) => s.isFundamental)?.topicId ?? r.topics[0]?.id ?? "", name: str(op.skill), difficulty: "normal", isFundamental: true, prereqSkillIds: [], tier: scale().worst, weight: 1, estMinutes: 3 };
+          touch(`results.${c.id}.skills`, [...r.skills, skill]);
+        }
+        const id = skill.id;
+        touch("gaps", [...(desk.draft.gaps ?? []).filter((g) => g.skillId !== id), { skillId: id, at: now }]);
+        lines.push(`Gap in ${c.name}: ${skill.name}, next quests check it`);
         break;
       }
       case "set_calendar_live": {
@@ -2267,6 +2292,18 @@ function pickCourse(input, exam) {
   return hw?.courseId ?? input.semester.courses[0].id;
 }
 function planQuest(input) {
+  const first = planCourse(input);
+  if (first.kind !== "nothing_to_do" || input.courseId || focusNow(input.semester, input.today)) return first;
+  const { semester, today, nowLocal } = input;
+  const next = (id) => [...semester.keyDates.filter((k) => k.courseId === id && k.date >= today).map((k) => k.date), ...semester.assignments.filter((a) => a.courseId === id && a.dueAt >= nowLocal).map((a) => a.dueAt.slice(0, 10))].sort()[0] ?? "~";
+  const rest = semester.courses.filter((c) => c.id !== first.courseId).sort((a, b) => next(a.id).localeCompare(next(b.id)));
+  for (const c of rest) {
+    const r = planCourse({ ...input, courseId: c.id });
+    if (r.kind === "quest") return r;
+  }
+  return first;
+}
+function planCourse(input) {
   const { semester, today, attempts, reviews } = input;
   applyQuestSettings(semester.questSettings);
   const skills = semester.skills;
@@ -2284,6 +2321,7 @@ function planQuest(input) {
   const required = (s) => !target || isRequired(s, target);
   const courseExams = exams.filter((k) => k.courseId === courseId);
   const examSkills = new Set(courseExams.flatMap((k) => k.skillIds));
+  for (const id of examSkills) for (const p of byId.get(id)?.prereqSkillIds ?? []) if (byId.has(p) && !known(states.get(p))) examSkills.add(p);
   const slowness = slownessFactor(skills, attempts);
   const expMin = (s) => Math.max(1, Math.round(expectedMinutes(s, attempts, slowness)));
   const weekday = weekdayOf(today);
@@ -2320,9 +2358,10 @@ function planQuest(input) {
     rollback();
     return false;
   };
-  for (const id of input.blockerSkillIds) {
+  const gaps = (semester.gaps ?? []).filter((g) => !input.attempts.some((a) => a.skillId === g.skillId && a.verdict === "solved" && a.gradedAt > g.at)).map((g) => g.skillId);
+  for (const id of [...gaps, ...input.blockerSkillIds]) {
     const s = byId.get(id);
-    if (!s || s.courseId !== courseId || planned.has(id) || known(states.get(id))) continue;
+    if (!s || s.courseId !== courseId || planned.has(id) || known(states.get(id)) && !gaps.includes(id)) continue;
     tryAdd(
       () => (gate.push(id), planned.add(id)),
       () => (gate.pop(), planned.delete(id))
@@ -2382,22 +2421,27 @@ function planQuest(input) {
   };
   const topicRank = (s) => course.topics.findIndex((t) => t.id === s.topicId);
   const addNew = (list, max) => {
-    const fresh = list.filter((s) => required(s) && !planned.has(s.id) && (states.get(s.id)?.stage ?? "new") === "new").sort((a, b) => examRank(a) - examRank(b) || topicRank(a) - topicRank(b) || Number(b.isFundamental) - Number(a.isFundamental));
+    const fresh = list.filter((s) => !planned.has(s.id) && (states.get(s.id)?.stage ?? "new") === "new").sort((a, b) => examRank(a) - examRank(b) || topicRank(a) - topicRank(b) || Number(b.isFundamental) - Number(a.isFundamental));
     let added = 0;
-    for (const s of fresh) {
-      if (added >= max) break;
-      if (!s.prereqSkillIds.every((p) => known(states.get(p)) || planned.has(p) || !byId.has(p))) continue;
-      if (tryAdd(() => (newIds.push(s.id), planned.add(s.id)), () => (newIds.pop(), planned.delete(s.id)), empty())) added++;
+    for (let grew = true; grew && added < max; ) {
+      grew = false;
+      for (const s of fresh) {
+        if (added >= max) break;
+        if (planned.has(s.id) || !s.prereqSkillIds.every((p) => known(states.get(p)) || planned.has(p) || !byId.has(p))) continue;
+        if (!tryAdd(() => (newIds.push(s.id), planned.add(s.id)), () => (newIds.pop(), planned.delete(s.id)), empty())) continue;
+        added++;
+        grew = true;
+      }
     }
   };
-  addNew(courseSkills.filter((s) => examSkills.has(s.id)), Infinity);
+  addNew(skills.filter((s) => examSkills.has(s.id)), Infinity);
   addHomework(
     assignments.filter((a) => a.dueAt.slice(0, 10) > urgentUntil),
     empty()
   );
   if (tasks.length === 0) {
     addNew(
-      courseSkills.filter((s) => !examSkills.has(s.id)),
+      courseSkills.filter((s) => required(s) && !examSkills.has(s.id)),
       examSkills.size ? QUEST_CONFIG.newBeforeExams : QUEST_CONFIG.maxNewSkills
     );
   }
@@ -2731,6 +2775,20 @@ function outboxOrder(docs) {
   return [...docs].sort((a, b) => a.day === b.day ? rank(a) - rank(b) || a.createdAt - b.createdAt : a.day < b.day ? -1 : 1);
 }
 const outboxId = (kind, day, extra = "") => `${day}_${kind}${extra ? `_${extra}` : ""}_${uid().slice(0, 4)}`;
+async function pickStarters(ask, o) {
+  const reply = await ask([
+    {
+      role: "user",
+      content: `Write 3 example questions a student could ask their study assistant now. They're shown as buttons on an empty chat, so each is one short line (at most 90 characters) the student might really type.
+
+Their courses: ${o.courses.map((c) => `${c.name} (taught in ${c.teachingLanguage})`).join("; ")}.
+${o.quest.length ? `Their latest study quest: ${o.quest.join("; ")}.` : ""}
+
+Make them fit what they're studying and their courses, from different courses where you can, each in that course's language. Reply with only the 3 questions, one per line.`
+    }
+  ]);
+  return reply.split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter((l) => l && l.length <= 120).slice(0, 3);
+}
 const ORG_CONFIG = {
   /** A deep sweep is never further away than this, so no course goes unread for long. */
   maxDaysBetweenSweeps: 28,
@@ -2914,8 +2972,9 @@ async function runNightly(input, d) {
   if (!settings.check) log.push("The courses' nightly check is turned off.");
   const grading = settings.grading ? gradeAll(input, records, semester, d, log) : Promise.resolve({ pending: false, attempts: [], reviews: [], boxes: [] });
   const org = settings.check && desk && desk.draft.status === "active" && desk.draft.courses.length ? organize(input, desk, routine.org, mastery, d, log) : Promise.resolve(null);
-  const [g, o] = await Promise.all([grading, org]);
-  if (g.pending || o?.pending) return { kind: "pending", log };
+  const latest = records.reduce((a, r) => !a || r.quest.date > a.quest.date ? r : a, null);
+  const [g, o, starters] = await Promise.all([grading, org, semester?.courses.length ? newStarters(semester, latest, d, log) : void 0]);
+  if (g.pending || o?.pending || starters === "pending") return { kind: "pending", log };
   for (const a of g.attempts) writes.push({ path: ["mastery", "attempts", a.id], data: plain(a), mode: "create" });
   for (const r of g.reviews) writes.push({ path: ["mastery", "reviews", r.attemptId], data: plain(r), mode: "create" });
   for (const box of g.boxes) writes.push({ path: ["routine", "outbox", box.id], data: plain(box), mode: "create" });
@@ -2952,7 +3011,7 @@ async function runNightly(input, d) {
   }
   const night = { day: today, status: "done", startedAt: now, finishedAt: null, lines: log, questId };
   const nights = [...routine.nights.filter((n) => n.day !== today), night].slice(-14);
-  writes.push({ path: ["routine"], data: plain({ org: orgState, nights, updatedAt: now }), mode: "replace" });
+  writes.push({ path: ["routine"], data: plain({ org: orgState, nights, starters: starters ?? routine.starters, updatedAt: now }), mode: "replace" });
   return { kind: "done", writes, log, night };
 }
 async function gradeAll(input, records, semester, d, log) {
@@ -3100,6 +3159,16 @@ async function studyTimes(input, semester, quest, d, log) {
     if (isPending(e)) return "pending";
     log.push(`Tomorrow's study times couldn't be picked (${e?.message ?? String(e)}).`);
     return null;
+  }
+}
+async function newStarters(semester, record, d, log) {
+  try {
+    const s = await pickStarters(d.ask("Picking example questions for Ask"), { courses: semester.courses, quest: record?.quest.parts.map((p) => p.title) ?? [] });
+    return s.length ? s : void 0;
+  } catch (e) {
+    if (isPending(e)) return "pending";
+    log.push(`Ask's example questions couldn't be refreshed (${e?.message ?? String(e)}).`);
+    return void 0;
   }
 }
 function sizedBy(semester, calendar, busy, now) {
