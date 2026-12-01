@@ -355,7 +355,7 @@ describe("changing the nightly run through the StudyDesk chat", () => {
   });
 
   it("skips the parts the student turned off", async () => {
-    const { result } = await playNight(input({ profile: { ...profile, nightly: { time: "22:00", paused: false, grading: false, check: true, quest: false } } }));
+    const { result } = await playNight(input({ profile: { ...profile, nightly: { time: "22:00", paused: false, grading: false, check: true, quest: false, autoUpdate: true } } }));
     if (result.kind !== "done") throw new Error("not done");
     expect(result.writes.map((w) => w.path.join("/"))).toEqual(["routine"]);
     expect(result.log.join(" ")).toContain("Grading at night is turned off");

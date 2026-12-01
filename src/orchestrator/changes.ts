@@ -536,7 +536,7 @@ export function applyOps(
             next.time = t;
           }
         }
-        const flags = { paused: "paused", grading: "grading at night", check: "the courses' nightly check", quest: "writing tomorrow's quest at night" } as const;
+        const flags = { paused: "paused", grading: "grading at night", check: "the courses' nightly check", quest: "writing tomorrow's quest at night", autoUpdate: "installing new StudyDesk versions at night" } as const;
         for (const k of Object.keys(flags) as Array<keyof typeof flags>) {
           if (op[k] === undefined) continue;
           const v = op[k] === true || op[k] === "true" ? true : op[k] === false || op[k] === "false" ? false : null;

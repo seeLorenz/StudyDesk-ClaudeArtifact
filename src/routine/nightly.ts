@@ -43,6 +43,8 @@ export type ScheduleInfo = {
   createdAt: number;
   /** The commit of the StudyDesk the page runs; the nightly session builds exactly this one ("" or missing: main). */
   build?: string;
+  /** The release the page runs ("v1.3", or "dev"), saved with build; the night only auto-updates a release. */
+  version?: string;
   /** The student's "StudyDesk" environment the task runs in; missing: the hand-off's default environment. */
   environmentId?: string;
 };
@@ -57,9 +59,11 @@ export type NightlySettings = {
   grading: boolean;
   check: boolean;
   quest: boolean;
+  /** Install a new StudyDesk release at the end of the night (design/updates.md). */
+  autoUpdate: boolean;
 };
 
-export const NIGHTLY_DEFAULTS: NightlySettings = { time: "22:00", paused: false, grading: true, check: true, quest: true };
+export const NIGHTLY_DEFAULTS: NightlySettings = { time: "22:00", paused: false, grading: true, check: true, quest: true, autoUpdate: true };
 
 export const nightlySettings = (s: Partial<NightlySettings> | undefined): NightlySettings => ({ ...NIGHTLY_DEFAULTS, ...(s ?? {}) });
 

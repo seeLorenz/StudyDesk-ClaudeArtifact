@@ -4,6 +4,8 @@ import { followUpdateCheck, startSwitch, startUpdateCheck, type SwitchTarget } f
 import { UpdateNotice, useUpdateState } from "./UpdateCards";
 import { devBuilds, switchPlan, whatsNewList, type ReleaseDoc, type UpdateCheck, type UpdatesDoc } from "./plan";
 import { APP_VERSION, BUILD_BRANCH, BUILD_COMMIT } from "./version";
+import { latestOf, publish, subscribe } from "../platform/deskBus";
+import { nightlySettings } from "../routine/nightly";
 
 // The small version label next to "StudyDesk" in the sidebar, and the panel it
 // opens: check for updates right now (a quick cloud session instead of
@@ -107,6 +109,7 @@ function VersionPanel() {
       </div>
       {error && <p className="quest-error">{error}</p>}
       {result && <p className="quest-muted">{result}</p>}
+      <AutoUpdate />
       <h3 className="version-head">What's new</h3>
       {news.length === 0 ? (
         <p className="quest-muted">Check for updates to see the notes for this version and newer ones.</p>
@@ -125,6 +128,20 @@ function VersionPanel() {
       )}
       {doc && <DevSection doc={doc} release={release} reload={reload} />}
     </div>
+  );
+}
+
+/** On by default: the nightly run installs a new release after a backup. Saved through StudyDesk's chat, so it gets a change card with Undo. */
+function AutoUpdate() {
+  const [profile, setProfile] = useState(() => latestOf("profile"));
+  useEffect(() => subscribe("profile", "version", setProfile), []);
+  if (!profile) return null;
+  const on = nightlySettings(profile.nightly).autoUpdate;
+  return (
+    <label className="version-auto">
+      <input type="checkbox" checked={on} onChange={() => publish("op", { ops: [{ op: "set_nightly", autoUpdate: !on }], words: `Automatic updates ${on ? "off" : "on"} (version panel)` }, "version")} />
+      Install new versions automatically at night
+    </label>
   );
 }
 

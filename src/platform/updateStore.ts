@@ -132,6 +132,10 @@ export async function prepareOnLoad(onProgress: (line: string) => void): Promise
   const e = await updateEnv();
   if (!e) return { kind: "ok" };
   const doc = await loadUpdates(e);
+  if (doc.stale?.length && e.assets) {
+    for (const id of doc.stale) await e.assets.delete(id).catch(() => undefined);
+    await changeUpdates(e, (d) => ({ ...d, stale: [] }));
+  }
   const plan = planLoad(APP_VERSION, doc, DATA_VERSION, BUILD_ID);
   if (plan.kind === "ok") return { kind: "ok" };
 

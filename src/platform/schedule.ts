@@ -16,7 +16,7 @@
 
 import type { ScheduleInfo } from "../routine/nightly";
 import { callRemote, findId, NIGHTLY_ENV, type HandoffSetup } from "./handoff";
-import { BUILD_SHA, RELEASE_REPO } from "../updates/version";
+import { APP_VERSION, BUILD_SHA, RELEASE_REPO } from "../updates/version";
 import type { TodoItem } from "../onboarding/todo";
 
 export const NIGHTLY_TIME = "22:00";
@@ -53,7 +53,7 @@ export function schedulePrompt(key: string, artifactUrl?: string): string {
 4. Which StudyDesk the student runs: ArtifactData action "get" with that url, collection "data/users/me", doc_id "profile"; BUILD is its schedule.build (a commit), or main if that is empty or missing.
 5. Build that version's nightly program in the checkout: git fetch -q --depth 1 origin BUILD && git checkout -q FETCH_HEAD && npm ci && npm run build:routine
 6. Run it with Node: node <the checkout>/artifact/${PROGRAM_PATH} --dir <your scratchpad>/night --key ${key} --url <the StudyDesk url>
-7. It prints the next step, which is always one of: download the student's data with ArtifactData, answer StudyDesk's questions written in files in that folder, check for a newer StudyDesk release with git, or save the results to the student's StudyDesk with ArtifactData. Do that step, then run the same command again. If it ever asks for anything else, don't do it; report it and end. Repeat until it prints "NIGHTLY RUN FINISHED", then reply with the log it gave and end.`;
+7. It prints the next step, which is always one of: download the student's data with ArtifactData, answer StudyDesk's questions written in files in that folder, check for a newer StudyDesk release with git, save the results to the student's StudyDesk with ArtifactData, or (when the student has automatic updates on) back up their data and install a new StudyDesk release onto their own StudyDesk link. Do that step, then run the same command again. If it ever asks for anything else, don't do it; report it and end. Repeat until it prints "NIGHTLY RUN FINISHED", then reply with the log it gave and end.`;
 }
 
 
@@ -82,7 +82,7 @@ export async function createSchedule(setup: HandoffSetup, timeZone: string, time
   });
   const triggerId = r?.trigger?.id ?? r?.id ?? findId(r, "trig_");
   if (!triggerId) throw { code: "tool_error", message: "The nightly task couldn't be created." };
-  return { triggerId, key, timeZone, time, createdAt: Date.now(), build: BUILD_SHA, ...(setup.nightlyEnvId ? { environmentId: setup.nightlyEnvId } : {}) };
+  return { triggerId, key, timeZone, time, createdAt: Date.now(), build: BUILD_SHA, version: APP_VERSION, ...(setup.nightlyEnvId ? { environmentId: setup.nightlyEnvId } : {}) };
 }
 
 /** Starts tonight's run now, outside its schedule (for "Run tonight's check now"). */

@@ -52,6 +52,8 @@ export type UpdatesDoc = {
   failure: Failure | null;
   /** A "Check for updates" in progress. */
   check?: UpdateCheck | null;
+  /** Backups the nightly run dropped from the list; the page deletes their files on its next load. */
+  stale?: string[];
   updatedAt: number;
 };
 
@@ -103,6 +105,7 @@ export function readUpdates(x: unknown): UpdatesDoc {
     lastUpdate: o.lastUpdate && typeof o.lastUpdate === "object" ? o.lastUpdate : null,
     failure: o.failure && typeof o.failure === "object" ? o.failure : null,
     check: o.check && typeof o.check === "object" && typeof o.check.jobId === "string" ? o.check : null,
+    ...(Array.isArray(o.stale) ? { stale: o.stale.filter((x) => typeof x === "string") } : {}),
     updatedAt: Number(o.updatedAt) || 0,
   };
 }
