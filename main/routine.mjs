@@ -1636,7 +1636,7 @@ function applyOps(desk0, ops, o) {
             next.time = t;
           }
         }
-        const flags = { paused: "paused", grading: "grading at night", check: "the courses' nightly check", quest: "writing tomorrow's quest at night" };
+        const flags = { paused: "paused", grading: "grading at night", check: "the courses' nightly check", quest: "writing tomorrow's quest at night", autoUpdate: "installing new StudyDesk versions at night" };
         for (const k of Object.keys(flags)) {
           if (op[k] === void 0) continue;
           const v = op[k] === true || op[k] === "true" ? true : op[k] === false || op[k] === "false" ? false : null;
@@ -2925,7 +2925,7 @@ function nextOrgState(org, draft, today, shallow, swept) {
   }
   return out;
 }
-const NIGHTLY_DEFAULTS = { time: "22:00", paused: false, grading: true, check: true, quest: true };
+const NIGHTLY_DEFAULTS = { time: "22:00", paused: false, grading: true, check: true, quest: true, autoUpdate: true };
 const nightlySettings = (s) => ({ ...NIGHTLY_DEFAULTS, ...s ?? {} });
 const emptyRoutine = () => ({ org: {}, nights: [], updatedAt: 0 });
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -3228,6 +3228,32 @@ async function writeTomorrow(semester, calendar, records, mastery, tomorrow, now
     else log.push(`Tomorrow's quest couldn't be written (${e?.message ?? String(e)}). StudyDesk writes it when you open it.`);
   }
   return out;
+}
+const KEEP_BACKUPS = 3;
+function readUpdates(x) {
+  const o = x && typeof x === "object" ? x : {};
+  const v = Number(o.dataVersion);
+  return {
+    dataVersion: Number.isInteger(v) && v >= 1 ? v : 1,
+    backups: Array.isArray(o.backups) ? o.backups.filter((b) => b && typeof b.assetId === "string") : [],
+    pending: o.pending && typeof o.pending === "object" ? o.pending : null,
+    lastUpdate: o.lastUpdate && typeof o.lastUpdate === "object" ? o.lastUpdate : null,
+    failure: o.failure && typeof o.failure === "object" ? o.failure : null,
+    check: o.check && typeof o.check === "object" && typeof o.check.jobId === "string" ? o.check : null,
+    ...Array.isArray(o.stale) ? { stale: o.stale.filter((x2) => typeof x2 === "string") } : {},
+    updatedAt: Number(o.updatedAt) || 0
+  };
+}
+function offer(appVersion, release, doc2) {
+  if (!release || !isRelease(release.latest)) return null;
+  if (compareVersions(release.latest, appVersion) <= 0) return null;
+  if (release.dataVersion !== null && release.dataVersion < doc2.dataVersion) return null;
+  return release;
+}
+function keepBackups(list, add) {
+  const all = [...list.filter((b) => b.assetId !== add.assetId), add].sort((a, b) => a.at - b.at);
+  const cut = Math.max(0, all.length - KEEP_BACKUPS);
+  return { keep: all.slice(cut), drop: all.slice(0, cut) };
 }
 function releaseDocFrom(list, now) {
   const seen = /* @__PURE__ */ new Map();
@@ -3604,8 +3630,8 @@ function collection(all, path) {
   const prefix = `${ME}/${path}/`;
   return [...all.entries()].filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/")).map(([k, v]) => ({ id: k.slice(prefix.length), data: v.data }));
 }
-function downloadStep(dir, url) {
-  const data = join(dir, "data");
+function downloadStep(dir, url, folder2 = "data") {
+  const data = join(dir, folder2);
   const where = url ? `url "${url}"` : `the StudyDesk url`;
   say([
     "NEXT STEP: download the student's StudyDesk data (into files, not into this conversation).",
@@ -3721,6 +3747,50 @@ function snapshotOf(all) {
   for (const k of DOC_KIND_LIST) s[k] = doc(all, DOC_KINDS[k]);
   for (const k of COLLECTION_KIND_LIST) s[k] = Object.fromEntries(collection(all, COLLECTION_KINDS[k].join("/")).map((x) => [x.id, x.data]));
   return joinSnapshot(s, partsOf(all));
+}
+function autoUpdateStep(dir, url, release, version) {
+  const after = join(dir, "after");
+  if (!existsSync(join(after, "READY"))) {
+    downloadStep(dir, url, "after");
+    return true;
+  }
+  const all = loadAll(after);
+  const snapshot = snapshotOf(all);
+  const doc2 = readUpdates(snapshot.updates);
+  const to = !doc2.pending && !doc2.failure ? offer(version, release, doc2) : null;
+  if (!to || existsSync(join(dir, "published"))) return false;
+  const idFile = join(dir, "backup-id.txt");
+  const backupId = existsSync(idFile) ? readFileSync(idFile, "utf8").trim() : "";
+  if (!/^[0-9a-f]{32}$/.test(backupId)) {
+    const file2 = join(dir, "backup.json");
+    const text = JSON.stringify({ kind: "studydesk-backup", appVersion: version, dataVersion: doc2.dataVersion, at: (/* @__PURE__ */ new Date()).toISOString(), ...snapshot });
+    writeFileSync(file2, text);
+    say([
+      `NEXT STEP: StudyDesk ${to.latest} is out and the student has automatic updates on. First save a backup of their data.`,
+      "",
+      `Upload the backup into the student's StudyDesk file store: Artifact action "publish" with url "${url}", file_path "${file2}" and asset true. Write the uploaded file's id (32 hex characters) into ${idFile}, then run this program again with the same arguments.`
+    ]);
+    return true;
+  }
+  const rel = join(dir, "releases-build");
+  const folder2 = join(rel, to.latest);
+  const k = keepBackups(doc2.backups, { assetId: backupId, appVersion: version, dataVersion: doc2.dataVersion, at: Date.now(), bytes: readFileSync(join(dir, "backup.json"), "utf8").length });
+  const pending = { kind: "update", from: version, to: to.latest, jobId: null, startedAt: Date.now(), backupId, notes: to.notes };
+  const file = join(dir, "updates.json");
+  writeFileSync(file, JSON.stringify({ ...doc2, backups: k.keep, pending, stale: [...doc2.stale ?? [], ...k.drop.map((b) => b.assetId)], updatedAt: Date.now() }));
+  const v = all.get(`${ME}/updates`)?.version;
+  say([
+    `NEXT STEP: install StudyDesk ${to.latest} onto the student's own StudyDesk. Their data stays where it is: publishing to the same link replaces only the page and its program.`,
+    "",
+    `1. ArtifactData action "set" with url "${url}", collection "${ME}", doc_id "updates", file_path "${file}"${v ? `, if_version ${v}` : ""}.`,
+    `2. git clone -q --depth 1 --branch ${RELEASE_BRANCH} https://github.com/${RELEASE_REPO}.git ${rel}`,
+    `   ${folder2} must hold index.html, routine.mjs and capabilities.json; if it doesn't, stop here and reply "StudyDesk ${to.latest} isn't built yet." NIGHTLY RUN FINISHED`,
+    `3. Artifact action "read" with url "${url}" (claude.ai refuses a publish to a link this session hasn't read; don't look through what comes back).`,
+    `4. Artifact action "publish" with url "${url}" (never without it: that would make a new, empty StudyDesk), file_path "${join(folder2, "index.html")}", files {"routine.mjs": "${join(folder2, "routine.mjs")}"} and capabilities = the JSON object in ${join(folder2, "capabilities.json")}, exactly as it is. Nothing else. If it's refused because the page changed since you read it, read it again and publish again.`,
+    "",
+    `Then create the empty file ${join(dir, "published")} and run this program again with the same arguments.`
+  ]);
+  return true;
 }
 async function main() {
   const dir = arg("dir");
@@ -3840,9 +3910,13 @@ async function main() {
     return;
   }
   if (process.argv.includes("--saved")) {
+    const version = schedule?.version ?? "";
+    if (!dry && nightlySettings(profile?.nightly).autoUpdate && isRelease(version) && autoUpdateStep(dir, url, readReleases(dir, night.now) ?? null, version)) return;
+    const installed = existsSync(join(dir, "published")) ? readReleases(dir, night.now)?.latest : null;
     say([
       "NIGHTLY RUN FINISHED. Tonight's log for the student:",
       ...result.log.map((l) => `- ${l}`),
+      ...installed ? [`- Installed StudyDesk ${installed} (a backup was saved first).`] : [],
       "",
       "Reply with that log and end the session. Don't write anything else."
     ]);
