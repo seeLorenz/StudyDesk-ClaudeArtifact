@@ -259,7 +259,10 @@ function snapshotOf(all: Map<string, Loaded>): Snapshot {
  */
 function autoUpdateStep(dir: string, url: string, release: ReleaseDoc | null, version: string): boolean {
   const after = join(dir, "after");
-  if (!existsSync(join(after, "READY"))) return downloadStep(dir, url, "after"), true;
+  if (!existsSync(join(after, "READY"))) {
+    downloadStep(dir, url, "after");
+    return true;
+  }
   const all = loadAll(after);
   const snapshot = snapshotOf(all);
   const doc = readUpdates(snapshot.updates);
