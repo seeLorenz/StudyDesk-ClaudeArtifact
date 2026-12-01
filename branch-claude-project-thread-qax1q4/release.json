@@ -1,8 +1,0 @@
-{
-  "version": "branch-claude-project-thread-qax1q4",
-  "branch": "claude/project-thread-qax1q4",
-  "notes": "Nightly run: one task at a time, and the chat knows the environment setup",
-  "dataVersion": 1,
-  "builtAt": "2026-12-01T11:50:29.529Z",
-  "commit": "fe18f080096db480a0df82cc69cb7822a1c15c29"
-}
