@@ -1,8 +1,8 @@
 {
   "version": "branch-claude-project-thread-0fwnff",
   "branch": "claude/project-thread-0fwnff",
-  "notes": "Graphs: compact figure beside the paragraph on wide screens",
+  "notes": "Graphs: ask Claude for a window with room around what matters",
   "dataVersion": 1,
-  "builtAt": "2026-12-01T17:50:20.771Z",
-  "commit": "4acc1d47f7f4640ef600bfab78e9e0d1016983ba"
+  "builtAt": "2026-12-01T22:07:46.916Z",
+  "commit": "a3c0d135702589c659c382911e58dd435fbb5bf4"
 }
