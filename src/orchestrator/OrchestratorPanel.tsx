@@ -56,6 +56,9 @@ import { emptyState, type Change, type ChatCard, type Job, type Notification, ty
 const MAX_FILE_CHARS = 240_000;
 const PREVIEW_CHARS = 3_000;
 const CHECKIN_EVERY_MS = 10 * 60_000;
+/** A run started by hand that sent no log within this long has failed somewhere; stop showing it as running. */
+const NIGHT_NOW_MAX_MS = 60 * 60_000;
+const clockTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 type Env = {
@@ -66,7 +69,7 @@ type Env = {
   live: boolean;
 };
 
-export type OrchStatus = { needs: number; notes: number; nightly: "on" | "off" | "failed"; nightlyTime: string | null };
+export type OrchStatus = { needs: number; notes: number; nightly: "on" | "off" | "failed"; nightlyTime: string | null; runningSince: string | null };
 
 type Props = {
   open: boolean;
@@ -344,6 +347,7 @@ export function OrchestratorPanel(props: Props) {
       status: nightly === "failed" ? "couldn't be set up (cloud sessions needed)" : st.paused ? "paused" : `every day at ${st.time} (${p?.schedule?.timeZone})`,
       parts: { grading: st.grading, coursesCheck: st.check, tomorrowsQuest: st.quest, autoUpdate: st.autoUpdate },
       deepSweeps: Object.fromEntries([...names].map(([id, n]) => [n, draftRef.current?.sweepDates?.[id] ? `${draftRef.current.sweepDates[id]} (the student's date)` : r?.org[id]?.nextDeepSweep ?? "picked at the next nightly check"])),
+      ...(stateRef.current.nightNowAt ? { runningNow: `started by the student at ${clockTime(stateRef.current.nightNowAt)}, results not in yet` } : {}),
       lastNight: last
         ? { day: last.day, log: last.lines }
         : p?.schedule?.environmentId
@@ -639,7 +643,10 @@ export function OrchestratorPanel(props: Props) {
               execute: async () => {
                 const s = profileRef.current?.schedule;
                 if (!s) return "The nightly run isn't set up (it needs cloud sessions).";
+                const since = stateRef.current.nightNowAt;
+                if (since) return `It's already running since ${clockTime(since)}; results arrive within about 15 minutes of that. Don't start it again.`;
                 await runScheduleNow(s);
+                saveState((st) => ({ ...st, nightNowAt: Date.now() }));
                 return "Started. Results arrive within about 15 minutes, with a \"Last night's run\" message here.";
               },
             },
@@ -860,6 +867,23 @@ export function OrchestratorPanel(props: Props) {
     // runCheckins changes with busy/open; the timers only need the latest at fire time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
+
+  // A run started by hand: look for its log every minute, then show it at once and stop saying "running".
+  const checkinsRef = useRef(runCheckins);
+  checkinsRef.current = runCheckins;
+  useEffect(() => {
+    const since = state.nightNowAt;
+    if (!since) return;
+    const every = setInterval(async () => {
+      const r = await openRoutineStore()
+        .then((rs) => rs.loadRoutine())
+        .catch(() => null);
+      if (!r?.nights.some((n) => n.startedAt >= since) && Date.now() - since < NIGHT_NOW_MAX_MS) return;
+      saveState((s) => ({ ...s, nightNowAt: undefined }));
+      void checkinsRef.current();
+    }, 60_000);
+    return () => clearInterval(every);
+  }, [state.nightNowAt, saveState]);
   // After an update (or going back), a short note on what's new, once.
   const announcing = useRef(false);
   useEffect(() => {
@@ -897,7 +921,8 @@ export function OrchestratorPanel(props: Props) {
   const nightlyTime = profile?.schedule || nightly === "failed" ? nightlySettings(profile?.nightly).time : null;
   // Red until a night has run: a task without the StudyDesk code never runs.
   const shownNightly = nightly === "on" && !nightRan ? "failed" : nightly;
-  useEffect(() => onStatus({ needs, notes: unseen, nightly: shownNightly, nightlyTime }), [needs, unseen, shownNightly, nightlyTime, onStatus]);
+  const runningSince = state.nightNowAt ? clockTime(state.nightNowAt) : null;
+  useEffect(() => onStatus({ needs, notes: unseen, nightly: shownNightly, nightlyTime, runningSince }), [needs, unseen, shownNightly, nightlyTime, runningSince, onStatus]);
   useEffect(() => {
     if (open && unseen) saveState((s) => ({ ...s, notifications: s.notifications.map((n) => (n.seenAt === null ? { ...n, seenAt: Date.now() } : n)) }));
   }, [open, unseen, saveState]);
