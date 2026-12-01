@@ -10,6 +10,10 @@ const md = new Marked({ gfm: true, breaks: false });
 // A formula that still fails shows its source in the normal text colour, not alarm red.
 md.use(markedKatex({ throwOnError: false, nonStandard: true, output: "htmlAndMathml", errorColor: "inherit" } as Parameters<typeof markedKatex>[0]));
 
+// A ```graph block becomes an empty box that graphView.ts draws into (design/graphs.md).
+const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+md.use({ renderer: { code: (code, lang) => (lang?.trim() === "graph" ? `<div class="sd-graph" data-graph="${attr(code)}"></div>` : false) } });
+
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.tagName === "A") {
     node.setAttribute("target", "_blank");

@@ -10,6 +10,7 @@ import type { AskOptions, Turn } from "../platform/claude";
 import type { Skill } from "../mastery/types";
 import { applyQuestSettings, partMinutes, QUEST_CONFIG } from "./config";
 import { readMinutes } from "./reading";
+import { GRAPH_RULE } from "../lib/graph";
 import type { Card, Course, FixIt, LearnPart, ProblemPart, Quest, QuestProblem, Semester } from "./types";
 
 export type Ask = (turns: Turn[], opts?: AskOptions) => Promise<string>;
@@ -24,7 +25,8 @@ export const STYLE = `How to explain (StudyDesk style):
 - Show limits and trends with a tiny table of values (n = 10, 100, 1000).
 - Short paragraphs, plain conversational language, bold only for the one key rule.
 - End with a short checklist the student can reuse on the next problem of this kind.
-- Math in TeX: $...$ inline, $$...$$ on its own line. Use only commands KaTeX supports (no \\SI, \\si, \\ce) and write \\% for a percent sign.`;
+- Math in TeX: $...$ inline, $$...$$ on its own line. Use only commands KaTeX supports (no \\SI, \\si, \\ce) and write \\% for a percent sign.
+${GRAPH_RULE}`;
 
 const CUT_SHORT = "The answer was cut short";
 

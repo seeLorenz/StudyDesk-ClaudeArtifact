@@ -4361,3 +4361,80 @@ input::placeholder {
 .archive-more {
   margin-top: 10px;
 }
+
+/* ---------- interactive graphs (design/graphs.md) ---------- */
+.sd-graph {
+  margin: 0 0 1.1em;
+  max-width: 640px;
+  font-family: var(--font-ui);
+  user-select: none;
+}
+.sd-graph svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.sd-graph.is-note {
+  color: var(--ink-3);
+  font-size: 0.9em;
+}
+.graph-grid {
+  stroke: var(--line);
+}
+.graph-axis {
+  stroke: var(--ink-3);
+}
+.graph-tick {
+  fill: var(--ink-3);
+  font-size: 12px;
+}
+.graph-stroke {
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.graph-stroke.is-dashed {
+  stroke-dasharray: 7 5;
+}
+.graph-label {
+  font-size: 13px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+}
+.graph-controls {
+  margin-top: 10px;
+}
+.graph-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.graph-slider + .graph-slider {
+  margin-top: 6px;
+}
+.graph-name {
+  font-family: var(--font-read);
+  font-style: italic;
+  font-size: 1.15em;
+}
+.graph-slider input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.graph-slider output {
+  min-width: 4.5em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.graph-show {
+  margin-top: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}

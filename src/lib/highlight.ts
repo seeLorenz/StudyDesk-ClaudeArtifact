@@ -8,8 +8,8 @@
 
 export type Anchor = { quote: string; label: string; nth: number; context?: PassageContext };
 
-/** Open side notes and note numbers live inside the message DOM; their text is never part of the message's text. */
-const NOTE_HOST = ".note-host, sup.sd-ref";
+/** Open side notes, note numbers and graphs live inside the message DOM; their text is never part of the message's text. */
+const NOTE_HOST = ".note-host, sup.sd-ref, .sd-graph";
 
 /** The message's own text: every text node except those inside open side notes. */
 export function messageText(root: HTMLElement): string {

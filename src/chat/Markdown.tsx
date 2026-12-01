@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { normalizeMath, renderMarkdown } from "../lib/markdown";
 import { fixMath } from "../lib/mathFix";
+import { mountGraphs } from "../lib/graphView";
 
 /** Rendered Markdown. Broken formulas get repaired once the text stops changing (so never mid-stream). */
 export function useMarkdown(text: string): string {
@@ -14,5 +15,11 @@ export function useMarkdown(text: string): string {
 }
 
 export function Markdown({ text }: { text: string }) {
-  return <div className="md" dangerouslySetInnerHTML={{ __html: useMarkdown(text) }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  const html = useMarkdown(text);
+  useLayoutEffect(() => {
+    ref.current!.innerHTML = html;
+    mountGraphs(ref.current!);
+  }, [html]);
+  return <div ref={ref} className="md" />;
 }
