@@ -43,6 +43,8 @@ export type ScheduleInfo = {
   createdAt: number;
   /** The commit of the StudyDesk the page runs; the nightly session builds exactly this one ("" or missing: main). */
   build?: string;
+  /** The student's "StudyDesk" environment the task runs in; missing: the hand-off's default environment. */
+  environmentId?: string;
 };
 
 /** What the student can change about the nightly run (through the StudyDesk chat). */
