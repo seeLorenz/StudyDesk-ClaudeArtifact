@@ -12,6 +12,7 @@
 // was saved.
 
 import { host } from "./host";
+import { offerDownload } from "./onboardingStore";
 import { zipSync, strToU8 } from "fflate";
 
 import { COLLECTION_KINDS, COLLECTION_KIND_LIST, DOC_KINDS, DOC_KIND_LIST, emptySnapshot, joinSnapshot, type CollectionKind, type Snapshot } from "../updates/layout";
@@ -146,23 +147,7 @@ export async function buildBackup(onProgress?: (line: string) => void): Promise<
 
 /** Offers the zip to save. Resolves false when the student declined. */
 export async function saveBackup(zip: Uint8Array, filename: string): Promise<boolean> {
-  const blob = new Blob([zip], { type: "application/zip" });
-  const dl = await use("downloads");
-  if (dl) {
-    try {
-      await (dl as { save(o: { filename: string; data: Blob }): Promise<unknown> }).save({ filename, data: blob });
-      return true;
-    } catch (e) {
-      if ((e as { code?: string })?.code === "declined") return false;
-    }
-  }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return true;
+  return (await offerDownload(filename, new Blob([zip], { type: "application/zip" }))) === "saved";
 }
 
 /**

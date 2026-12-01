@@ -6,7 +6,7 @@ import type { Skill, SkillState } from "../mastery/types";
 import { latestOf, publish, subscribe } from "../platform/deskBus";
 import { openMasteryStore, type MasteryData } from "../platform/masteryStore";
 import { openQuestStore } from "../platform/questStore";
-import { openOnboardingStore, type StorageUsage, type UploadContent } from "../platform/onboardingStore";
+import { offerDownload, openOnboardingStore, type StorageUsage, type UploadContent } from "../platform/onboardingStore";
 import { describeCounts, fmtMB } from "../lib/keep";
 import { LeftoversNotice } from "../shell/LeftoversNotice";
 import { askAboutItem } from "../shell/ComingUp";
@@ -499,11 +499,29 @@ function FileViewer({ upload, onClose }: { upload: Upload; onClose: () => void }
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const text = content && content !== "loading" ? content.text || content.description || content.outline : null;
+  const [failed, setFailed] = useState(false);
+  // The original when it's kept; Office files keep only their text, so that is what they offer.
+  const download = async () => {
+    try {
+      if (!upload.assetId) return void (await offerDownload(`${upload.fileName.replace(/\.[^.]+$/, "")}.txt`, text!));
+      const res = await fetch(`/_blob/${upload.assetId}`);
+      if (!res.ok) throw new Error(String(res.status));
+      await offerDownload(upload.fileName, await res.blob());
+    } catch {
+      setFailed(true);
+    }
+  };
   return (
     <div className="file-viewer" role="dialog" aria-label={upload.fileName} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="file-viewer-box">
         <header>
           <strong>{upload.fileName}</strong>
+          {failed && <span className="quest-muted">Couldn't download it.</span>}
+          {(upload.assetId || text) && (
+            <button type="button" className="mini-btn" onClick={() => void download()}>
+              {upload.assetId ? "Download" : "Download text"}
+            </button>
+          )}
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
             ×
           </button>
