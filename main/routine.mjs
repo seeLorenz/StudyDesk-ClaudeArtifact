@@ -324,11 +324,12 @@ function questSettingsNow(s) {
   return { ...DEFAULTS, ...s, anki: s?.anki ?? null };
 }
 const DISPLAY = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g;
+const GRAPH = /```graph[\s\S]*?(```|$)/g;
 const INLINE = /\$[^$\n]+\$|\\\([\s\S]+?\\\)/g;
 function textSize(md) {
   const { displayFormula, inlineFormula } = QUEST_CONFIG.reading;
   let size = 0;
-  const words = md.replace(DISPLAY, () => (size += displayFormula, " ")).replace(INLINE, () => (size += inlineFormula, " ")).split(/\s+/).filter((w) => /\w/.test(w)).length;
+  const words = md.replace(GRAPH, () => (size += displayFormula, " ")).replace(DISPLAY, () => (size += displayFormula, " ")).replace(INLINE, () => (size += inlineFormula, " ")).split(/\s+/).filter((w) => /\w/.test(w)).length;
   return size + words;
 }
 function readingOf(records) {
@@ -347,6 +348,9 @@ function readingOf(records) {
   return { rate: m === null ? startRate : Math.min(maxRate, Math.max(minRate, m)), minutesByDay };
 }
 const readMinutes = (md, rate) => Math.max(1, Math.round(textSize(md) / rate));
+const GRAPH_RULE = `- Where seeing it makes an idea click (how a function behaves, a limit, where something breaks, how a parameter changes a curve), add an interactive graph as a \`\`\`graph code block of JSON, right where the argument needs it. At most one or two per answer, and none where a picture doesn't help. Example:
+{"x":[-1,3],"y":[-1,9],"sliders":[{"name":"h","min":0.01,"max":2,"value":2}],"draw":[{"fn":"x^2","label":"f(x) = x²"},{"line":[[1,1],["1+h","(1+h)^2"]],"label":"secant","dashed":true},{"point":["1+h","(1+h)^2"]}],"show":[{"label":"slope","value":"((1+h)^2-1)/h"}]}
+  "draw" items: "fn" (a curve in x, optional "domain":[a,b]), "point" (optional "hollow":true for an excluded point), "line" (through two points), "segment" (between two points); each may have a plain-text "label" and "dashed":true. Numbers may be expressions in x and slider names with + - * / ^, sin cos tan asin acos atan sinh cosh tanh exp ln log10 sqrt abs floor sign min max, pi, e. The student drags sliders, and Play glides one from its "value" to the far end of its range. Choose "x" and "y" so what matters sits well inside the window with room around it (not where curves leave at a corner), and keep labels short.`;
 const STYLE = `How to explain (StudyDesk style):
 - Start from the very beginning. Before using a word or symbol, say in plain words what it is. Use the questions a confused beginner would ask as headings ("What is a series?", "What does converge mean?").
 - Give quick reminders of prerequisites right where they're needed, with 2 or 3 tiny numeric examples.
@@ -356,7 +360,8 @@ const STYLE = `How to explain (StudyDesk style):
 - Show limits and trends with a tiny table of values (n = 10, 100, 1000).
 - Short paragraphs, plain conversational language, bold only for the one key rule.
 - End with a short checklist the student can reuse on the next problem of this kind.
-- Math in TeX: $...$ inline, $$...$$ on its own line. Use only commands KaTeX supports (no \\SI, \\si, \\ce) and write \\% for a percent sign.`;
+- Math in TeX: $...$ inline, $$...$$ on its own line. Use only commands KaTeX supports (no \\SI, \\si, \\ce) and write \\% for a percent sign.
+${GRAPH_RULE}`;
 const CUT_SHORT$1 = "The answer was cut short";
 function parseSections(text) {
   const out = /* @__PURE__ */ new Map();
@@ -940,6 +945,8 @@ function parseSetup(reply, input, fileKeys, now = Date.now()) {
     }
     if (tasks.length) assignments.push({ id: aid, courseId: cid, title, dueAt: dueAt2, tasks });
   }
+  for (const a of input.draft?.results?.[cid]?.assignments ?? [])
+    if (!a.tasks.length && a.dueAt.slice(0, 10) >= input.today && !assignments.some((x) => x.id === a.id || x.dueAt === a.dueAt)) assignments.push(a);
   const catalog = [];
   for (const [sk, key2, where] of rows(sec.get("CATALOG"))) {
     const sid = skillId(sk ?? "");
@@ -1128,6 +1135,17 @@ function setupTodo(draft, today = toDay()) {
       done: done.has("upload")
     });
   }
+  const sheets = results.flatMap((c) => draft.results[c.id].assignments.filter((a) => !a.tasks.length && a.dueAt.slice(0, 10) >= today).map((a) => `**${label(c)}:** ${a.title}, due ${a.dueAt.replace("T", " ")}`));
+  if (sheets.length)
+    items.push(
+      withSubs(done, "sheets", sheets, (open) => ({
+        title: `${open.length} ${open.length === 1 ? "sheet" : "sheets"} StudyDesk doesn't have yet`,
+        body: "Drop each sheet into the chat so a quest can work through it, or say if there's nothing to prepare.",
+        chatPrompt: `Next on your list: sheets I know are due but don't have. Drop each one here (a file, photo or the text), or tell me if there's nothing to prepare:
+
+${open.map((l) => `- ${l}`).join("\n")}`
+      }))
+    );
   const unsure = draft.uploads.filter((u) => u.courseUnsure && u.courseId);
   if (unsure.length) {
     const list = unsure.map((u) => `- ${u.fileName} → ${draft.courses.find((c) => c.id === u.courseId)?.name ?? "?"} (${u.courseUnsure})`).join("\n");
@@ -1386,14 +1404,15 @@ function applyOps(desk0, ops, o) {
           }
           return [{ id: `${id}_${n + 1}`, label: str(t.label) || String(n + 1), skillId: skill.id, prompt: text, maxPoints: Math.max(1, num(t.points) ?? 1) }];
         });
-        if (!tasks.length || bad.length) {
-          errors.push(`add_homework: ${bad.length ? `tasks ${bad.join(", ")} need the task text and an existing skill of ${c.name} (look_up skills)` : "no tasks given"}. If the sheet is new material, start a job with it instead.`);
+        if (bad.length) {
+          errors.push(`add_homework: tasks ${bad.join(", ")} need the task text and an existing skill of ${c.name} (look_up skills). If the sheet is new material, start a job with it instead.`);
           break;
         }
+        const count = tasks.length ? `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}` : "sheet not in StudyDesk yet";
         const a = { id, courseId: c.id, title, dueAt: due, tasks };
         touch(`results.${c.id}.assignments`, [...r.assignments, a]);
-        ownWord(c, `Homework "${title}"`, `due ${due}, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`);
-        lines.push(`${c.name}, ${title}: added, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}, due ${shortDate(due)}`);
+        ownWord(c, `Homework "${title}"`, `due ${due}, ${count}`);
+        lines.push(`${c.name}, ${title}: added, ${count}, due ${shortDate(due)}`);
         break;
       }
       case "remove_homework": {
@@ -2267,7 +2286,7 @@ const needsTeaching = (st) => !st || st.stage === "new" || st.stage === "lapsed"
 const openTasks = (a, done) => a.tasks.filter((t) => !done.has(t.id));
 function upcomingAssignments(semester, today, nowLocal, done, courseId) {
   const until = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
-  return semester.assignments.filter((a) => (!courseId || a.courseId === courseId) && a.dueAt >= nowLocal && a.dueAt.slice(0, 10) <= until).filter((a) => openTasks(a, done).length > 0).sort((a, b) => a.dueAt < b.dueAt ? -1 : 1);
+  return semester.assignments.filter((a) => (!courseId || a.courseId === courseId) && a.dueAt >= nowLocal && a.dueAt.slice(0, 10) <= until).filter((a) => !a.tasks.length || openTasks(a, done).length > 0).sort((a, b) => a.dueAt < b.dueAt ? -1 : 1);
 }
 function examsSoon(semester, today) {
   const until = addDays(today, CONFIG.examCheckWindowDays);
@@ -2516,6 +2535,9 @@ function planCourse(input) {
     const labels = mine.map((t) => t.task.label);
     const who = labels.length > 3 ? `${labels.length} of its tasks` : labels.length < 3 ? labels.join(" and ") : `${labels[0]}, ${labels[1]} and ${labels[2]}`;
     reason = `${a.title} is due ${formatDue(a.dueAt, today)}. ${who} ${labels.length === 1 ? "needs" : "need"}: ${needs.join("; ")}.`;
+  } else if (assignments.some((a) => !a.tasks.length)) {
+    const a = assignments.find((x) => !x.tasks.length);
+    reason = `${a.title} is due ${formatDue(a.dueAt, today)}, so today is ${course.name}.`;
   } else if (gate.length) {
     reason = `Recent mistakes came from ${names(gate).join(" and ")}, so today fixes that first.`;
   } else if (reviewIds.length && !newIds.length) {
@@ -2544,6 +2566,7 @@ function planCourse(input) {
     notes.push(`Only ${course.name} until ${(/* @__PURE__ */ new Date(`${focus.until}T12:00`)).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, as you asked.${elsewhere.length ? ` Still coming up in other courses: ${elsewhere.join("; ")}.` : ""}`);
   }
   for (const a of assignments) {
+    if (!a.tasks.length) notes.push(`StudyDesk doesn't have the sheet for ${a.title} (due ${formatDue(a.dueAt, today)}) yet. Drop it into Organize and the next quest works through it.`);
     const missing = openTasks(a, input.doneTaskIds).filter((t) => !tasks.some((x) => x.task.id === t.id));
     if (missing.length && daysBetween(today, a.dueAt.slice(0, 10)) <= 1) {
       notes.push(
@@ -2798,9 +2821,15 @@ const ORG_CONFIG = {
   firstSweepAfterDays: 7,
   maxQuestionsPerCourse: 3
 };
-const NIGHTLY_OPS = /* @__PURE__ */ new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language"]);
+const NIGHTLY_OPS = /* @__PURE__ */ new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language", "add_wish"]);
 const fmtDue = (s) => s.replace("T", " ");
-function shallowTurns(draft, profile, org, today) {
+function calendarSection(cal, today) {
+  if (!cal?.lines) return "None tonight (the student doesn't follow their calendar in StudyDesk, or the page hasn't read it since this update).";
+  const lines = cal.lines.filter((l) => l.slice(0, 10) >= today);
+  return `Read ${new Date(cal.readAt).toISOString().slice(0, 16).replace("T", " ")} UTC, ${cal.from} to ${addDays(cal.from, cal.days - 1)}:
+${lines.map((l) => `- ${l}`).join("\n") || "- nothing"}`;
+}
+function shallowTurns(draft, profile, org, today, calendar) {
   const courses = draft.courses.map((c) => {
     const r = draft.results[c.id];
     const st = org[c.id];
@@ -2830,10 +2859,22 @@ The student: ${profile.level}, ${profile.program || "program unknown"}, year ${p
 ## Your job tonight
 For each course, check whether anything StudyDesk relies on has changed or is missing: a new homework sheet, a moved deadline, an exam date announced or moved. Use the web when the course has public pages (search the course name with the school and semester). Don't invent anything: only report what you found in a source, and say which.
 
+**Deadlines in the calendar.** Many deadlines live only in the student's own calendar below (a sheet to hand in, a tick list like "Kreuzerl", "Abgabe", "due", a quiz), in any language. For every entry that is a deadline of one of the courses and that StudyDesk doesn't know yet (no homework of that course due at that time), add it with add_homework, source "calendar". The due time is the time the entry names ("bis 11:00"), else its end, else 23:59. Give the sheet's tasks if you can find the sheet (the student's files, the course's pages); otherwise send "tasks": [] and StudyDesk asks the student for the sheet. A known homework whose calendar entry shows another time gets set_due.
+
+**Rhythms.** If a course's deadlines come in a rhythm (say every Wednesday 11:00, from its homework and the calendar) and the next one in that rhythm within two weeks is in neither, don't add it: ask "Is there a <course> sheet due <weekday, date, time>?".
+
+**Data you need.** The student's StudyDesk data is in files next to this conversation (the instructions above say where): open what matters before you decide, e.g. past quests and grades, the course's files. If data StudyDesk doesn't keep at all would change what you'd do, save one wish (add_wish) for the developer; not one of the wishes already saved.
+
 Then pick, per course, the date of the next deep sweep (a full re-reading of the course's materials and pages): sooner when an exam phase or a new block of material is near, later in quiet weeks. Between ${ORG_CONFIG.minDaysBetweenSweeps} and ${ORG_CONFIG.maxDaysBetweenSweeps} days from today.
 
 ## Courses
 ${courses.join("\n\n")}
+
+## The student's calendar
+${calendarSection(calendar, today)}
+
+## Wishes already saved
+${(profile.wishes ?? []).map((w) => `- ${w.text}`).join("\n") || "- none"}
 
 ## Reply format (exactly these sections)
 === CHANGES ===
@@ -2842,6 +2883,7 @@ A JSON array of operations, [] when nothing changed. Only these:
 - {"op":"set_due","course":"<id>","homework":"<homework id or title>","dueAt":"YYYY-MM-DDTHH:MM","source":"..."}
 - {"op":"add_homework","course":"<id>","title":"...","dueAt":"YYYY-MM-DDTHH:MM","tasks":[{"label":"1a","text":"<task word for word>","skill":"<skill name from the list>","points":null}],"source":"..."}
 - {"op":"add_fact","course":"<id>","text":"<what you found, one sentence, with the source>"}
+- {"op":"add_wish","text":"<what you'd need, one sentence for the student>","title":"<what to build, under 80 characters>","asked":"...","missing":"...","fix":"..."} (title, asked, missing and fix become the developer's public GitHub issue: nothing about the student, no names, school, courses or dates)
 === QUESTIONS ===
 At most ${ORG_CONFIG.maxQuestionsPerCourse} per course, only what the student must answer and you couldn't find. One per line: "<course id>: <question>". Write "none" when there is nothing.
 === NEXT DEEP SWEEP ===
@@ -3103,7 +3145,7 @@ async function organize(input, desk, org, mastery, d, log) {
   const shallowAsk = d.ask("Tonight's short check of every course (dates, new homework, next deep sweep)", true);
   const shallow = settle(
     (async () => {
-      const turns = shallowTurns(draft, profile, org, today);
+      const turns = shallowTurns(draft, profile, org, today, input.semester?.calendarSync ? input.calendar : null);
       const reply = await shallowAsk(turns, { tier: "default" });
       try {
         return parseShallow(reply, draft, today);
@@ -3649,7 +3691,7 @@ function formatCall(c, dir) {
     "",
     `Answer this as StudyDesk's Claude. The conversation below is exactly what StudyDesk sends; reply as the assistant's next turn.`,
     `Write ONLY that reply, in exactly the format the conversation asks for, into the file ${join(dir, "answers", `${c.id}.md`)}. No preamble, no comments about this file.`,
-    c.web ? "You may search the web and fetch pages for this one, and open the student's files as the conversation explains (the data you downloaded has each file's kept text under files/uploads)." : "Answer from the conversation alone; no web needed."
+    c.web ? `You may search the web and fetch pages for this one, and open any of the student's data you downloaded under ${join(dir, "data")} when it matters: the semester, past quests with their grades (quests/records), mastery, the calendar read, and each file's kept text (files/uploads).` : "Answer from the conversation alone; no web needed."
   ];
   if (c.images.length) parts.push(`The student's photos for this call, in order (open each with Read): ${c.images.map((_, i) => join(dir, "calls", `${c.id}-${i + 1}.jpg`)).join(", ")}. "image N" in the text means the N-th of these.`);
   c.turns.forEach((t, i) => {
