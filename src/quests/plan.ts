@@ -120,7 +120,25 @@ function pickCourse(input: PlanInput, exam: KeyDate | undefined): string {
   return hw?.courseId ?? input.semester.courses[0].id;
 }
 
+/**
+ * Plans the course that needs it most. If that course has nothing to do, the next course with the
+ * nearest deadline gets the day instead, unless the student chose the course or set a focus.
+ */
 export function planQuest(input: PlanInput): PlanResult {
+  const first = planCourse(input);
+  if (first.kind !== "nothing_to_do" || input.courseId || focusNow(input.semester, input.today)) return first;
+  const { semester, today, nowLocal } = input;
+  const next = (id: string) =>
+    [...semester.keyDates.filter((k) => k.courseId === id && k.date >= today).map((k) => k.date), ...semester.assignments.filter((a) => a.courseId === id && a.dueAt >= nowLocal).map((a) => a.dueAt.slice(0, 10))].sort()[0] ?? "~";
+  const rest = semester.courses.filter((c) => c.id !== first.courseId).sort((a, b) => next(a.id).localeCompare(next(b.id)));
+  for (const c of rest) {
+    const r = planCourse({ ...input, courseId: c.id });
+    if (r.kind === "quest") return r;
+  }
+  return first;
+}
+
+function planCourse(input: PlanInput): PlanResult {
   const { semester, today, attempts, reviews } = input;
   applyQuestSettings(semester.questSettings);
   const skills = semester.skills;
@@ -142,6 +160,8 @@ export function planQuest(input: PlanInput): PlanResult {
   // In the week before this course's exams, the quest covers only their skills.
   const courseExams = exams.filter((k) => k.courseId === courseId);
   const examSkills = new Set(courseExams.flatMap((k) => k.skillIds));
+  // Prerequisites the student doesn't know yet are needed for the exam too, so they count as its skills.
+  for (const id of examSkills) for (const p of byId.get(id)?.prereqSkillIds ?? []) if (byId.has(p) && !known(states.get(p))) examSkills.add(p);
   const slowness = slownessFactor(skills, attempts);
   const expMin = (s: Skill) => Math.max(1, Math.round(expectedMinutes(s, attempts, slowness)));
 
@@ -266,18 +286,23 @@ export function planQuest(input: PlanInput): PlanResult {
   const topicRank = (s: Skill) => course.topics.findIndex((t) => t.id === s.topicId);
   const addNew = (list: Skill[], max: number) => {
     const fresh = list
-      .filter((s) => required(s) && !planned.has(s.id) && (states.get(s.id)?.stage ?? "new") === "new")
+      .filter((s) => !planned.has(s.id) && (states.get(s.id)?.stage ?? "new") === "new")
       .sort((a, b) => examRank(a) - examRank(b) || topicRank(a) - topicRank(b) || Number(b.isFundamental) - Number(a.isFundamental));
     let added = 0;
-    for (const s of fresh) {
-      if (added >= max) break;
-      // Checked here, not up front, so a skill can build on one added just before it.
-      if (!s.prereqSkillIds.every((p) => known(states.get(p)) || planned.has(p) || !byId.has(p))) continue;
-      if (tryAdd(() => (newIds.push(s.id), planned.add(s.id)), () => (newIds.pop(), planned.delete(s.id)), empty())) added++;
+    // Passes until nothing more fits, so a skill whose prerequisite sorts after it still gets in.
+    for (let grew = true; grew && added < max; ) {
+      grew = false;
+      for (const s of fresh) {
+        if (added >= max) break;
+        if (planned.has(s.id) || !s.prereqSkillIds.every((p) => known(states.get(p)) || planned.has(p) || !byId.has(p))) continue;
+        if (!tryAdd(() => (newIds.push(s.id), planned.add(s.id)), () => (newIds.pop(), planned.delete(s.id)), empty())) continue;
+        added++;
+        grew = true;
+      }
     }
   };
-  // An exam's own skills aren't new material: they come before later homework, as many as fit.
-  addNew(courseSkills.filter((s) => examSkills.has(s.id)), Infinity);
+  // An exam's own skills (and what they build on) aren't new material: they come before later homework, as many as fit.
+  addNew(skills.filter((s) => examSkills.has(s.id)), Infinity);
 
   addHomework(
     assignments.filter((a) => a.dueAt.slice(0, 10) > urgentUntil),
@@ -287,7 +312,7 @@ export function planQuest(input: PlanInput): PlanResult {
   // 5. Nothing due at all: start the next new skills. Before an exam only if the student asked for that.
   if (tasks.length === 0) {
     addNew(
-      courseSkills.filter((s) => !examSkills.has(s.id)),
+      courseSkills.filter((s) => required(s) && !examSkills.has(s.id)),
       examSkills.size ? QUEST_CONFIG.newBeforeExams : QUEST_CONFIG.maxNewSkills,
     );
   }
