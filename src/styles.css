@@ -4377,6 +4377,26 @@ input::placeholder {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+/* Wide screens: a compact figure beside the paragraph it explains, text flowing next to it. */
+@media (min-width: 900px) {
+  .md .sd-graph {
+    float: right;
+    clear: right;
+    width: 340px;
+    margin: 0.3em 0 1em 24px;
+  }
+  .md h1,
+  .md h2,
+  .md h3,
+  .md .note-host {
+    clear: right;
+  }
+  .md::after {
+    content: "";
+    display: block;
+    clear: both;
+  }
+}
 .sd-graph.is-note {
   color: var(--ink-3);
   font-size: 0.9em;

@@ -28,6 +28,10 @@ function html<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent
 /** Draws every graph block inside root (called right after root's HTML was set). */
 export function mountGraphs(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>(".sd-graph[data-graph]").forEach((box) => {
+    // On wide screens the graph floats beside the paragraph it explains (CSS), so it goes before that paragraph.
+    let prev = box.previousElementSibling;
+    while (prev?.classList.contains("note-host")) prev = prev.previousElementSibling;
+    if (prev?.tagName === "P") prev.before(box);
     try {
       const g = parseGraph(box.dataset.graph!);
       if (g) return draw(box, g);
@@ -44,7 +48,7 @@ function draw(box: HTMLElement, g: Graph): void {
   const env: Env = saved.get(key) ?? Object.fromEntries(g.sliders.map((s) => [s.name, s.value]));
   saved.set(key, env);
   const W = Math.round(Math.min(560, Math.max(280, box.clientWidth || 520)));
-  const H = Math.round(W * 0.5);
+  const H = Math.round(W * (W < 420 ? 0.75 : 0.5));
   const [x0, x1] = g.x;
   const [y0, y1] = g.y;
   const sx = (x: number) => ((x - x0) / (x1 - x0)) * W;

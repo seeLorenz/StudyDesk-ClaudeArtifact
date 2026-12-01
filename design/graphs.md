@@ -4,13 +4,13 @@ Some ideas click only when you see them move: a secant turning into a tangent as
 
 ## What the student sees
 
-The graph sits inline, right where the argument needs it, like a displayed formula. Under it are sliders for the quantities the idea depends on (such as $h$). Dragging a slider redraws the graph at once. A **Play** button glides the slider for them, so "what happens as $h$ gets smaller" plays out as an animation. Live readouts under the graph show numbers that change with the slider, such as the secant's slope closing in on 2.
+The graph sits right where the argument needs it. On wide screens it is a compact figure beside the paragraph it explains, with the text flowing next to it like a figure in a textbook; on phones it sits full width under that paragraph. Under it are sliders for the quantities the idea depends on (such as $h$). Dragging a slider redraws the graph at once. A **Play** button glides the slider for them, so "what happens as $h$ gets smaller" plays out as an animation. Live readouts under the graph show numbers that change with the slider, such as the secant's slope closing in on 2.
 
 Graphs show only where a picture helps, at most one or two per text. A vocabulary lesson never gets one.
 
-### Why inline and not behind a click on a formula
+### Why beside the text, and not behind a click or in a side column
 
-Clicking a formula already means "ask about this" (select-to-reply works everywhere). Making it also open a graph would overload the click and hide the graph from students who never think to click. Inline graphs are seen by everyone, and Claude decides where one belongs, the same way it decides where a worked example goes.
+Clicking a formula already means "ask about this" (select-to-reply works everywhere). Making it also open a graph would overload the click and hide the graph from students who never think to click. Inline graphs are seen by everyone, and Claude decides where one belongs, the same way it decides where a worked example goes. A separate column at the screen's edge was rejected too (Lorenz, 2026-12-01): phones have no room for it, it pulls the picture away from its argument, and it would crowd with side notes.
 
 ## How it works
 
