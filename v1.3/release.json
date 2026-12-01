@@ -1,0 +1,7 @@
+{
+  "version": "v1.3",
+  "notes": "Interactive graphs: Claude can put a small graph into lessons, Ask answers, side notes and reviews, with curves, points, sliders, a Play button that glides a value (say, h → 0 turns a secant into the tangent) and live readouts. On wide screens the graph sits compactly beside its paragraph. The nightly check now reads your calendar: deadlines become homework even before StudyDesk has the sheet (To do lists them as sheets it doesn't have yet), and for regular rhythms Claude asks instead of guessing. Selecting part of a formula sends that exact part as TeX, so f/2 no longer arrives as \"2f\", and note badges float above the text without moving it. A nightly run you start by hand shows as running in the sidebar until its results are in. You can download a file you uploaded from its pop-out in Courses.",
+  "dataVersion": 1,
+  "builtAt": "2026-12-01T22:31:52.447Z",
+  "commit": "8ca2af3ca54a8bdeb693f7a93794336764a670ee"
+}
