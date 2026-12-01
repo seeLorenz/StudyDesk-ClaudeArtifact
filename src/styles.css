@@ -437,7 +437,7 @@ svg {
 .md .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 10px 0 2px;
+  padding: 14px 0 2px;
   margin: 1em 0 1.2em;
 }
 
@@ -455,37 +455,37 @@ mark.sd-anchor.is-open {
 mark.sd-anchor.is-flash {
   background-color: var(--hl-open);
 }
-/* The note number is a zero-size point at the end of its passage, with the
-   badge floating up and right of it, so marking text never moves anything (in
-   a fraction it pushed the numerator aside). Fixed size and font: in a formula
-   it would inherit KaTeX's. */
+/* The note number is a zero-size point at the end of its passage; the badge
+   sits on it in the gap above the letters (from cap height up), so it covers
+   no text and marking never moves anything (in a fraction it pushed the
+   numerator aside). It scales with the text, so small text gets a small badge. */
 sup.sd-ref {
   display: inline-block;
   position: relative;
   width: 0;
-  height: 0.6em;
+  height: 0.72em;
   font-size: inherit;
   vertical-align: baseline;
 }
+/* Formulas: KaTeX glyphs sit lower in their larger box; keep the badge close. */
 .katex sup.sd-ref {
-  height: 0.35em;
+  height: 0.5em;
 }
 sup.sd-ref > span {
   position: absolute;
   z-index: 1;
-  left: 1px;
+  left: 0.05em;
   bottom: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
+  min-width: 1.45em;
+  height: 1.45em;
+  padding: 0 0.35em;
   border-radius: 999px;
   background: var(--hl-edge);
-  box-shadow: 0 0 0 1.5px var(--surface);
   color: #1a1400;
-  font: 600 11px/1 var(--font-ui);
+  font: 700 max(0.5em, 8px)/1 var(--font-ui);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }

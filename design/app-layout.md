@@ -59,7 +59,7 @@ The sidebar becomes a drawer (menu button in the top bar, for recent chats) and 
 
 - Inter for the interface, Newsreader for titles and quest text. Light and dark themes.
 - **Colour only where it means something** (look "A", picked 2026-11-20): plain neutral greys in dark mode (no blue tint); blue only for "where am I" (current screen, part labels, links); green ticks for done parts; red and amber for urgency (due within a day, within three days); a red number on Organize when StudyDesk needs you.
-- The select-to-reply highlight is strong: yellow in light mode, a bright amber in dark mode, so marked passages stand out. Its number badge floats just above the end of the passage and takes no space, so marking never moves text (2026-12-01; inline, it pushed a fraction's numerator aside).
+- The select-to-reply highlight is strong: yellow in light mode, a bright amber in dark mode, so marked passages stand out. Its number badge sits in the gap above the end of the passage, scales with the text and takes no space, so it covers no letters and marking never moves text (2026-12-01; inline, it pushed a fraction's numerator aside).
 - Selecting part of a formula sends that part as TeX in reading order (f/2 becomes `\frac{f}{2}`, not KaTeX's on-screen "2f"), together with the whole formula's TeX.
 - Every page starts the same way: a small uppercase kicker, a serif title, one line of context.
 - Section labels are small uppercase grey; cards share one radius and border.
