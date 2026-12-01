@@ -20,7 +20,7 @@ import { calendarForClaude, readCalendar, type CalendarError } from "../platform
 import { askClaude, canUseTools, claudeAvailable, errorCopy, maxImages, type AskError } from "../platform/claude";
 import { publish, subscribe, type Topics } from "../platform/deskBus";
 import { TodoList } from "../onboarding/TodoList";
-import { checkHandoff, type HandoffSetup } from "../platform/handoff";
+import { checkHandoff, NIGHTLY_ENV, type HandoffSetup } from "../platform/handoff";
 import { openRoutineStore } from "../platform/routineStore";
 import { createSchedule, nightlyTodo, runScheduleNow, scheduleFits, studentTimeZone } from "../platform/schedule";
 import { nightlySettings, type RoutineDoc, type ScheduleInfo } from "../routine/nightly";
@@ -43,7 +43,7 @@ import { calendarTaskSetup, QUEST_CHANGED } from "../quests/times";
 import { GoBackCard, UpdateNotice } from "../updates/UpdateCards";
 import { loadRelease, loadUpdates, markAnnounced, updateEnv } from "../platform/updateStore";
 import { goBackTarget, offer } from "../updates/plan";
-import { APP_VERSION, BUILD_SHA, RELEASE_REPO } from "../updates/version";
+import { APP_VERSION, BUILD_SHA } from "../updates/version";
 import { plainNote, whatsNewTurns } from "../updates/whatsNew";
 import { emptyState, type Change, type ChatCard, type Job, type Notification, type OrchMessage, type OrchState, type PendingConfirm } from "./types";
 
@@ -130,7 +130,10 @@ export function OrchestratorPanel(props: Props) {
    * and made again when the student changes the time (the old task then finds
    * a different key and does nothing).
    */
-  const ensureNightly = useCallback(async (os: OnboardingStore) => {
+  // One at a time: two overlapping calls (page load and a profile save) would each make a task.
+  const nightlyLine = useRef<Promise<void>>(Promise.resolve());
+  const ensureNightly = useCallback((os: OnboardingStore) => (nightlyLine.current = nightlyLine.current.then(() => ensureNightlyNow(os)).catch(() => setNightly("failed"))), []);
+  const ensureNightlyNow = async (os: OnboardingStore) => {
     const p = profileRef.current;
     const setup = handoffRef.current;
     if (!p) return;
@@ -152,7 +155,7 @@ export function OrchestratorPanel(props: Props) {
     } catch {
       setNightly("failed");
     }
-  }, []);
+  };
   const today = toDay();
 
   // Everything the tools read lives in refs, so a reply sees the newest version.
@@ -339,9 +342,13 @@ export function OrchestratorPanel(props: Props) {
     const last = r?.nights[r.nights.length - 1];
     return {
       status: nightly === "failed" ? "couldn't be set up (cloud sessions needed)" : st.paused ? "paused" : `every day at ${st.time} (${p?.schedule?.timeZone})`,
-      parts: { grading: st.grading, coursesCheck: st.check, tomorrowsQuest: st.quest },
+      parts: { grading: st.grading, coursesCheck: st.check, tomorrowsQuest: st.quest, autoUpdate: st.autoUpdate },
       deepSweeps: Object.fromEntries([...names].map(([id, n]) => [n, draftRef.current?.sweepDates?.[id] ? `${draftRef.current.sweepDates[id]} (the student's date)` : r?.org[id]?.nextDeepSweep ?? "picked at the next nightly check"])),
-      lastNight: last ? { day: last.day, log: last.lines } : `none yet: the student still has to add the repository ${RELEASE_REPO} to the scheduled task "StudyDesk nightly run" (on their To do list)`,
+      lastNight: last
+        ? { day: last.day, log: last.lines }
+        : p?.schedule?.environmentId
+          ? `none yet: it runs in the student's ${NIGHTLY_ENV} cloud environment; the first night is still ahead`
+          : `none yet: the student still has to create the ${NIGHTLY_ENV} cloud environment (steps on their To do list, "Turn on the nightly run")`,
     };
   };
 
