@@ -135,6 +135,8 @@ export type OrchState = {
   notifications: Notification[];
   /** Side notes from select-to-reply on the chat. */
   notes?: Note[];
+  /** When the student started the nightly run by hand; cleared once its log arrives or after an hour. */
+  nightNowAt?: number;
   updatedAt: number;
 };
 

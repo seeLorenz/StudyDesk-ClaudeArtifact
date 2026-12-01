@@ -117,7 +117,7 @@ export function App() {
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [todoDock, setTodoDock] = useState<HTMLDivElement | null>(null);
   const [quote, setQuote] = useState<string | null>(null);
-  const [status, setStatus] = useState<OrchStatus>({ needs: 0, notes: 0, nightly: "off", nightlyTime: null });
+  const [status, setStatus] = useState<OrchStatus>({ needs: 0, notes: 0, nightly: "off", nightlyTime: null, runningSince: null });
   // Ask's example questions, picked by the nightly run for the student's courses.
   const [starters, setStarters] = useState<string[]>();
   useEffect(() => {
@@ -396,9 +396,11 @@ export function App() {
           <kbd className="organize-kbd">Ctrl J</kbd>
         </button>
         <div className="side-foot">
-          <span className={"run-dot is-" + status.nightly} aria-hidden="true" />
-          <span className="side-run">
-            {status.nightly === "on" && status.nightlyTime
+          <span className={"run-dot is-" + (status.runningSince ? "running" : status.nightly)} aria-hidden="true" />
+          <span className="side-run" title={status.runningSince ? "Running now. Results arrive within about 15 minutes." : undefined}>
+            {status.runningSince
+              ? `Nightly run since ${status.runningSince}`
+              : status.nightly === "on" && status.nightlyTime
               ? `Nightly run at ${status.nightlyTime}`
               : status.nightly === "failed"
                 ? "Nightly runs not set up yet"

@@ -2918,6 +2918,15 @@ label:has(> .file-pick:focus-visible) {
 .run-dot.is-failed {
   background: var(--close);
 }
+.run-dot.is-running {
+  background: var(--ok);
+  animation: run-pulse 1.6s ease-in-out infinite;
+}
+@keyframes run-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
 .tools-btn {
   width: 32px;
   height: 32px;
@@ -3924,7 +3933,8 @@ input::placeholder {
 @media (prefers-reduced-motion: reduce) {
   .quest-page > *,
   .update-gate > *,
-  .late-in {
+  .late-in,
+  .run-dot {
     animation: none;
   }
 }
