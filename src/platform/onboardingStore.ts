@@ -242,7 +242,7 @@ function localStore(): OnboardingStore {
 }
 
 /** Offers a file to save: through the artifact's downloads capability, or a plain browser download. */
-export async function offerDownload(filename: string, data: string): Promise<"saved" | "declined"> {
+export async function offerDownload(filename: string, data: string | Blob): Promise<"saved" | "declined"> {
   const c = host();
   const dl = c?.use ? await c.use("downloads").catch(() => null) : null;
   if (dl) {
@@ -253,12 +253,12 @@ export async function offerDownload(filename: string, data: string): Promise<"sa
       if ((e as { code?: string })?.code === "declined") return "declined";
     }
   }
-  const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: "application/json" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return "saved";
 }
 
