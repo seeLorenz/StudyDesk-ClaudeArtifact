@@ -392,6 +392,9 @@ export function parseSetup(reply: string, input: Pick<SetupInput, "course" | "pr
     }
     if (tasks.length) assignments.push({ id: aid, courseId: cid, title, dueAt, tasks });
   }
+  // A deadline whose sheet StudyDesk doesn't have yet survives a re-read that didn't find the sheet either.
+  for (const a of input.draft?.results?.[cid]?.assignments ?? [])
+    if (!a.tasks.length && a.dueAt.slice(0, 10) >= input.today && !assignments.some((x) => x.id === a.id || x.dueAt === a.dueAt)) assignments.push(a);
 
   const catalog: CatalogEntry[] = [];
   for (const [sk, key, where] of rows(sec.get("CATALOG"))) {

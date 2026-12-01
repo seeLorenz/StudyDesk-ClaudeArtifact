@@ -89,6 +89,16 @@ describe("planQuest", () => {
   });
 });
 
+describe("a deadline without its sheet", () => {
+  it("still takes the day, and asks for the sheet", () => {
+    const semester = { ...sem, assignments: [{ id: "kz", courseId: "calc", title: "Kreuzerl", dueAt: "2026-11-04T11:00", tasks: [] }] };
+    const q = plan({ semester });
+    expect(q.reason).toBe("Kreuzerl is due tomorrow 11:00, so today is Calculus 1.");
+    expect(q.notes.join(" ")).toContain("doesn't have the sheet for Kreuzerl");
+    expect(q.parts.some((p) => p.kind === "assignment")).toBe(false);
+  });
+});
+
 describe("gaps from Ask", () => {
   const gapSem = { ...sem, gaps: [{ skillId: "sk_nth-root-limits", at: 100 }] };
   const solved = (gradedAt: number): Attempt => ({ id: `a${gradedAt}`, skillId: "sk_nth-root-limits", questId: null, part: "practice", day: TUE, verdict: "solved", points: 1, maxPoints: 1, hintsUsed: 0, sawWorkedExample: false, activeSeconds: 60, startedAt: gradedAt, gradedAt });

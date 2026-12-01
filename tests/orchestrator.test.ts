@@ -119,6 +119,12 @@ describe("changes", () => {
     expect(as[1].tasks[0].skillId).toBe("c1-s2");
   });
 
+  it("adds a deadline without tasks when the sheet isn't there yet", () => {
+    const r = applyOps(desk(), [{ op: "add_homework", course: "c1", title: "Kreuzerl", dueAt: "2026-12-02T11:00", tasks: [] }], { studentWords: "", now: 1 });
+    expect(r.errors).toEqual([]);
+    expect(r.desk.draft.results.c1.assignments.find((a) => a.title === "Kreuzerl")!.tasks).toEqual([]);
+  });
+
   it("keeps an exam date for a course not read yet as a fact", () => {
     const d = desk();
     d.draft.courses.push({ id: "c3", name: "Physics", short: "Phys", credits: 6, teachingLanguage: "", targetGrade: 2, setupStatus: "waiting" });

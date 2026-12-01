@@ -72,6 +72,14 @@ describe("re-reading a course keeps skill ids", () => {
     expect(r.skills.map((s) => s.id)).toEqual(["c1-s1"]);
   });
 
+  it("keeps a deadline whose sheet is still missing, until the sheet for that time is read", () => {
+    const early = { ...input, today: "2026-11-20" };
+    const row = "s1 | t1 | Grenzwerte von Folgen | course | 3 | normal | 8 | 1 | -";
+    expect(parseSetup(reply(row), early, new Map()).assignments.map((a) => a.id)).toEqual(["a6"]);
+    const sheet = `${reply(row)}\n=== HOMEWORK ===\n### Übungsblatt 6 | 2026-11-25T10:00\n#### 1 | s1 | 2\nZeige, dass die Folge konvergiert.\n`;
+    expect(parseSetup(sheet, early, new Map()).assignments.map((a) => [a.title, a.tasks.length])).toEqual([["Übungsblatt 6", 1]]);
+  });
+
   it("changes nothing on a first reading", () => {
     const r = parseSetup(reply("s1 | t1 | Wurzelkriterium | course | 3 | normal | 8 | 1 | -"), { ...input, draft: { ...input.draft, results: {} } }, new Map());
     expect(r.skills.map((s) => s.id)).toEqual(["c1-s1"]);

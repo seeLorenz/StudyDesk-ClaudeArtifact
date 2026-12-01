@@ -89,7 +89,7 @@ describe("never on top of a lecture (24 Nov: a block sat on the Physik VU)", () 
   it("reads the calendar again when the last read has no timed events (made before this update)", () => {
     const now = Date.now();
     expect(aheadIsStale({ readAt: now, from: "2026-11-24", days: 14, busy: {} }, "2026-11-24", now)).toBe(true);
-    expect(aheadIsStale({ readAt: now, from: "2026-11-24", days: 14, busy: {}, events: {} }, "2026-11-24", now)).toBe(false);
+    expect(aheadIsStale({ readAt: now, from: "2026-11-24", days: 14, busy: {}, events: {}, lines: [] }, "2026-11-24", now)).toBe(false);
   });
 
   it("keeps the entry's note short", () => {

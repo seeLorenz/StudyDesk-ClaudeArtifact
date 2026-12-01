@@ -15,6 +15,7 @@ import { addDays, daysBetween } from "../mastery/days";
 import type { Day } from "../mastery/types";
 import { isRealDay } from "../orchestrator/changes";
 import type { Operation } from "../orchestrator/types";
+import type { CalendarAhead } from "../platform/calendar";
 import type { Turn } from "../platform/claude";
 import type { Profile, SemesterDraft } from "../onboarding/types";
 import { parseSections } from "../quests/write";
@@ -40,7 +41,7 @@ export const ORG_CONFIG = {
 };
 
 /** Operations the nightly run may apply on its own. Everything else waits for the student. */
-export const NIGHTLY_OPS = new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language"]);
+export const NIGHTLY_OPS = new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language", "add_wish"]);
 
 export type ShallowResult = {
   ops: Operation[];
@@ -53,7 +54,14 @@ export type ShallowResult = {
 
 const fmtDue = (s: string) => s.replace("T", " ");
 
-export function shallowTurns(draft: SemesterDraft, profile: Profile, org: OrgState, today: Day): Turn[] {
+/** The page's latest calendar read, as the check sees it. */
+function calendarSection(cal: CalendarAhead | null | undefined, today: Day): string {
+  if (!cal?.lines) return "None tonight (the student doesn't follow their calendar in StudyDesk, or the page hasn't read it since this update).";
+  const lines = cal.lines.filter((l) => l.slice(0, 10) >= today);
+  return `Read ${new Date(cal.readAt).toISOString().slice(0, 16).replace("T", " ")} UTC, ${cal.from} to ${addDays(cal.from, cal.days - 1)}:\n${lines.map((l) => `- ${l}`).join("\n") || "- nothing"}`;
+}
+
+export function shallowTurns(draft: SemesterDraft, profile: Profile, org: OrgState, today: Day, calendar?: CalendarAhead | null): Turn[] {
   const courses = draft.courses.map((c) => {
     const r = draft.results[c.id];
     const st = org[c.id];
@@ -84,10 +92,22 @@ The student: ${profile.level}, ${profile.program || "program unknown"}, year ${p
 ## Your job tonight
 For each course, check whether anything StudyDesk relies on has changed or is missing: a new homework sheet, a moved deadline, an exam date announced or moved. Use the web when the course has public pages (search the course name with the school and semester). Don't invent anything: only report what you found in a source, and say which.
 
+**Deadlines in the calendar.** Many deadlines live only in the student's own calendar below (a sheet to hand in, a tick list like "Kreuzerl", "Abgabe", "due", a quiz), in any language. For every entry that is a deadline of one of the courses and that StudyDesk doesn't know yet (no homework of that course due at that time), add it with add_homework, source "calendar". The due time is the time the entry names ("bis 11:00"), else its end, else 23:59. Give the sheet's tasks if you can find the sheet (the student's files, the course's pages); otherwise send "tasks": [] and StudyDesk asks the student for the sheet. A known homework whose calendar entry shows another time gets set_due.
+
+**Rhythms.** If a course's deadlines come in a rhythm (say every Wednesday 11:00, from its homework and the calendar) and the next one in that rhythm within two weeks is in neither, don't add it: ask "Is there a <course> sheet due <weekday, date, time>?".
+
+**Data you need.** The student's StudyDesk data is in files next to this conversation (the instructions above say where): open what matters before you decide, e.g. past quests and grades, the course's files. If data StudyDesk doesn't keep at all would change what you'd do, save one wish (add_wish) for the developer; not one of the wishes already saved.
+
 Then pick, per course, the date of the next deep sweep (a full re-reading of the course's materials and pages): sooner when an exam phase or a new block of material is near, later in quiet weeks. Between ${ORG_CONFIG.minDaysBetweenSweeps} and ${ORG_CONFIG.maxDaysBetweenSweeps} days from today.
 
 ## Courses
 ${courses.join("\n\n")}
+
+## The student's calendar
+${calendarSection(calendar, today)}
+
+## Wishes already saved
+${(profile.wishes ?? []).map((w) => `- ${w.text}`).join("\n") || "- none"}
 
 ## Reply format (exactly these sections)
 === CHANGES ===
@@ -96,6 +116,7 @@ A JSON array of operations, [] when nothing changed. Only these:
 - {"op":"set_due","course":"<id>","homework":"<homework id or title>","dueAt":"YYYY-MM-DDTHH:MM","source":"..."}
 - {"op":"add_homework","course":"<id>","title":"...","dueAt":"YYYY-MM-DDTHH:MM","tasks":[{"label":"1a","text":"<task word for word>","skill":"<skill name from the list>","points":null}],"source":"..."}
 - {"op":"add_fact","course":"<id>","text":"<what you found, one sentence, with the source>"}
+- {"op":"add_wish","text":"<what you'd need, one sentence for the student>","title":"<what to build, under 80 characters>","asked":"...","missing":"...","fix":"..."} (title, asked, missing and fix become the developer's public GitHub issue: nothing about the student, no names, school, courses or dates)
 === QUESTIONS ===
 At most ${ORG_CONFIG.maxQuestionsPerCourse} per course, only what the student must answer and you couldn't find. One per line: "<course id>: <question>". Write "none" when there is nothing.
 === NEXT DEEP SWEEP ===

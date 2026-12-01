@@ -4,7 +4,7 @@ import { ASKS_PER_DAY, dropUnneeded, openAsks, trimPrompt, setupTodo, staleCours
 import { planPlacement, recommendWorkload, studyDaysUntil } from "../src/onboarding/placement";
 import { gradeSteps } from "../src/onboarding/scales";
 import { applySheetUpdate, chatTurns, setupReady, sheetSnapshot } from "../src/onboarding/agent";
-import { aheadFromEvents, aheadIsStale, busyFromAhead, busyMinutesFromEvents, toEvents, weeklyPattern } from "../src/platform/calendar";
+import { aheadFromEvents, aheadIsStale, eventLines, busyFromAhead, busyMinutesFromEvents, toEvents, weeklyPattern } from "../src/platform/calendar";
 import type { DraftCourse, Profile, SemesterDraft } from "../src/onboarding/types";
 import { replay } from "../src/mastery/replay";
 import type { Attempt } from "../src/mastery/types";
@@ -349,6 +349,16 @@ describe("calendar", () => {
     expect(aheadIsStale(ahead, "2026-11-23", 1000 + 60_000)).toBe(true); // a new day
     expect(aheadIsStale(ahead, "2026-11-22", 1000 + 4 * 3_600_000)).toBe(true);
   });
+  it("keeps every event as a dated line for the nightly check, all-day ones too, each description once", () => {
+    const ev = toEvents([
+      { summary: "Kreuzerl bis 11:00", description: "Tick the sheet", start: { dateTime: "2026-12-02T10:30:00" }, end: { dateTime: "2026-12-02T11:00:00" } },
+      { summary: "Kreuzerl bis 11:00", description: "Tick the sheet", start: { dateTime: "2026-12-09T10:30:00" }, end: { dateTime: "2026-12-09T11:00:00" } },
+      { summary: "Abgabe Blatt 3", start: { date: "2026-12-04" }, end: { date: "2026-12-05" } },
+    ]);
+    expect(eventLines(ev)).toEqual(["2026-12-02 10:30-11:00: Kreuzerl bis 11:00 (Tick the sheet)", "2026-12-04 all day: Abgabe Blatt 3", "2026-12-09 10:30-11:00: Kreuzerl bis 11:00"]);
+    const { lines: _l, ...old } = aheadFromEvents(ev, "2026-12-01", 14, 1000);
+    expect(aheadIsStale(old, "2026-12-01", 1000)).toBe(true); // a read from before lines were kept
+  });
 });
 
 describe("liveProgress", () => {
@@ -381,6 +391,13 @@ describe("setup to-do list", () => {
     const d = withQuestions([]);
     expect(setupTodo(d).find((i) => i.key === "anki")!.done).toBe(false);
     expect(setupTodo({ ...d, questSettings: { anki: false } }).find((i) => i.key === "anki")!.done).toBe(true);
+  });
+  it("asks for each sheet StudyDesk knows is due but doesn't have, outside the daily limit", () => {
+    const d = withQuestions([]);
+    d.results.c1 = { ...d.results.c1, assignments: [{ id: "k", courseId: "c1", title: "Kreuzerl", dueAt: "2099-12-02T11:00", tasks: [] }, { id: "old", courseId: "c1", title: "Old", dueAt: "2000-01-01T11:00", tasks: [] }] };
+    const it = setupTodo(d).find((i) => i.key === "sheets")!;
+    expect(it.subs!.map((x) => x.text)).toEqual([expect.stringContaining("Kreuzerl, due 2099-12-02 11:00")]);
+    expect(it.title).toBe("1 sheet StudyDesk doesn't have yet");
   });
   it("merges file requests into one upload item and keeps at most 3 questions per course", () => {
     const d = withQuestions(["Please upload the syllabus", "When is the exam?", "How is it graded?", "Which language?", "Is a calculator allowed?"]);

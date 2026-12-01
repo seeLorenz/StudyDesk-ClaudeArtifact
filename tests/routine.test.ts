@@ -226,9 +226,18 @@ describe("the organization agent's nightly check", () => {
     expect(t).toContain('exam "Final exam" on 2027-02-10');
   });
 
+  it("sees the calendar's dated entries and the wishes already saved", () => {
+    const cal = { readAt: 0, from: TUE, days: 14, busy: {}, lines: ["2026-11-02 10:30-11:00: old", "2026-11-04 10:30-11:00: Mathe A UE – Kreuzerl bis 11:00"] };
+    const t = shallowTurns(draft(), { ...profile, wishes: [{ text: "See the course forum", at: 0 }] }, {}, TUE, cal)[0].content;
+    expect(t).toContain("- 2026-11-04 10:30-11:00: Mathe A UE – Kreuzerl bis 11:00");
+    expect(t).not.toContain(": old");
+    expect(t).toContain("- See the course forum");
+    expect(shallowTurns(draft(), profile, {}, TUE)[0].content).toContain("None tonight");
+  });
+
   it("keeps only the operations it may apply alone, and clamps the sweep date", () => {
     const reply = `=== CHANGES ===
-[{"op":"set_exam_date","course":"c1","title":"Final exam","date":"2027-02-12","kind":"exam","source":"course page"},{"op":"drop_course","course":"c1"}]
+[{"op":"set_exam_date","course":"c1","title":"Final exam","date":"2027-02-12","kind":"exam","source":"course page"},{"op":"drop_course","course":"c1"},{"op":"add_wish","text":"x"}]
 === QUESTIONS ===
 c1: Is the midterm optional?
 cX: not a course
@@ -237,7 +246,7 @@ c1: 2026-11-04
 === NOTE ===
 The exam moved by two days.`;
     const r = parseShallow(reply, draft(), TUE);
-    expect(r.ops).toEqual([{ op: "set_exam_date", course: "c1", title: "Final exam", date: "2027-02-12", kind: "exam", why: "course page" }]);
+    expect(r.ops).toEqual([{ op: "set_exam_date", course: "c1", title: "Final exam", date: "2027-02-12", kind: "exam", why: "course page" }, { op: "add_wish", text: "x" }]);
     expect(r.skipped[0]).toContain("drop_course");
     expect(r.questions).toEqual([{ courseId: "c1", text: "Is the midterm optional?" }]);
     expect(r.nextSweep.c1).toBe("2026-11-06");
