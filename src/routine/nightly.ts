@@ -321,7 +321,8 @@ async function organize(input: NightInput, desk: Desk, org: OrgState, mastery: M
   const shallowAsk = d.ask("Tonight's short check of every course (dates, new homework, next deep sweep)", true);
   const shallow = settle(
     (async () => {
-      const turns = shallowTurns(draft, profile, org, today);
+      // Only a student who follows their calendar has it read; deadlines often live only there.
+      const turns = shallowTurns(draft, profile, org, today, input.semester?.calendarSync ? input.calendar : null);
       const reply = await shallowAsk(turns, { tier: "default" });
       try {
         return parseShallow(reply, draft, today);

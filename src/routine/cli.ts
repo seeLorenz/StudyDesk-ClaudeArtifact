@@ -144,7 +144,7 @@ function formatCall(c: PendingCall, dir: string): string {
     `Answer this as StudyDesk's Claude. The conversation below is exactly what StudyDesk sends; reply as the assistant's next turn.`,
     `Write ONLY that reply, in exactly the format the conversation asks for, into the file ${join(dir, "answers", `${c.id}.md`)}. No preamble, no comments about this file.`,
     c.web
-      ? "You may search the web and fetch pages for this one, and open the student's files as the conversation explains (the data you downloaded has each file's kept text under files/uploads)."
+      ? `You may search the web and fetch pages for this one, and open any of the student's data you downloaded under ${join(dir, "data")} when it matters: the semester, past quests with their grades (quests/records), mastery, the calendar read, and each file's kept text (files/uploads).`
       : "Answer from the conversation alone; no web needed.",
   ];
   if (c.images.length) parts.push(`The student's photos for this call, in order (open each with Read): ${c.images.map((_, i) => join(dir, "calls", `${c.id}-${i + 1}.jpg`)).join(", ")}. "image N" in the text means the N-th of these.`);

@@ -284,14 +284,16 @@ export function applyOps(
           }
           return [{ id: `${id}_${n + 1}`, label: str(t.label) || String(n + 1), skillId: skill.id, prompt: text, maxPoints: Math.max(1, num(t.points) ?? 1) }];
         });
-        if (!tasks.length || bad.length) {
-          errors.push(`add_homework: ${bad.length ? `tasks ${bad.join(", ")} need the task text and an existing skill of ${c.name} (look_up skills)` : "no tasks given"}. If the sheet is new material, start a job with it instead.`);
+        if (bad.length) {
+          errors.push(`add_homework: tasks ${bad.join(", ")} need the task text and an existing skill of ${c.name} (look_up skills). If the sheet is new material, start a job with it instead.`);
           break;
         }
+        // No tasks: a deadline whose sheet StudyDesk doesn't have yet. It still steers the day's course, and To do asks for the sheet.
+        const count = tasks.length ? `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}` : "sheet not in StudyDesk yet";
         const a: Assignment = { id, courseId: c.id, title, dueAt: due, tasks };
         touch(`results.${c.id}.assignments`, [...r.assignments, a]);
-        ownWord(c, `Homework "${title}"`, `due ${due}, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`);
-        lines.push(`${c.name}, ${title}: added, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}, due ${shortDate(due)}`);
+        ownWord(c, `Homework "${title}"`, `due ${due}, ${count}`);
+        lines.push(`${c.name}, ${title}: added, ${count}, due ${shortDate(due)}`);
         break;
       }
       case "remove_homework": {

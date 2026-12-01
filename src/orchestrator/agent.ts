@@ -157,7 +157,7 @@ export const CHANGE_TOOL = {
 - {op:"set_exam_date", course, title, date, kind?: "exam"|"quiz"} (moves the date of that title, or adds it)
 - {op:"remove_exam_date", course, title}
 - {op:"set_due", course, homework (title or id), dueAt}
-- {op:"add_homework", course, title, dueAt, tasks:[{label, text (word for word), skill (skill id or name, look_up skills), points?}]} (only for courses already read; otherwise start_job with the sheet)
+- {op:"add_homework", course, title, dueAt, tasks:[{label, text (word for word), skill (skill id or name, look_up skills), points?}]} (only for courses already read; otherwise start_job with the sheet. A deadline whose sheet the student doesn't have yet: tasks [], and StudyDesk asks for the sheet)
 - {op:"remove_homework", course, homework}
 - {op:"set_study_goal", minutes:{Mon:120, Sat:0, ...}} (lectures included, only days that change)
 - {op:"set_day_off", date, reason?} / {op:"remove_day_off", date}

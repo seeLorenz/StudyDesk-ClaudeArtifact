@@ -72,12 +72,12 @@ const needsTeaching = (st: SkillState | undefined) => !st || st.stage === "new" 
 
 const openTasks = (a: Assignment, done: Set<string>) => a.tasks.filter((t) => !done.has(t.id));
 
-/** Open homework due from now to the lookahead, most urgent first. */
+/** Open homework due from now to the lookahead, most urgent first. One without tasks (sheet not in StudyDesk yet) stays open until it's due. */
 export function upcomingAssignments(semester: Semester, today: Day, nowLocal: string, done: Set<string>, courseId?: string): Assignment[] {
   const until = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
   return semester.assignments
     .filter((a) => (!courseId || a.courseId === courseId) && a.dueAt >= nowLocal && a.dueAt.slice(0, 10) <= until)
-    .filter((a) => openTasks(a, done).length > 0)
+    .filter((a) => !a.tasks.length || openTasks(a, done).length > 0)
     .sort((a, b) => (a.dueAt < b.dueAt ? -1 : 1));
 }
 
@@ -396,6 +396,9 @@ function planCourse(input: PlanInput): PlanResult {
     const labels = mine.map((t) => t.task.label);
     const who = labels.length > 3 ? `${labels.length} of its tasks` : labels.length < 3 ? labels.join(" and ") : `${labels[0]}, ${labels[1]} and ${labels[2]}`;
     reason = `${a.title} is due ${formatDue(a.dueAt, today)}. ${who} ${labels.length === 1 ? "needs" : "need"}: ${needs.join("; ")}.`;
+  } else if (assignments.some((a) => !a.tasks.length)) {
+    const a = assignments.find((x) => !x.tasks.length)!;
+    reason = `${a.title} is due ${formatDue(a.dueAt, today)}, so today is ${course.name}.`;
   } else if (gate.length) {
     reason = `Recent mistakes came from ${names(gate).join(" and ")}, so today fixes that first.`;
   } else if (reviewIds.length && !newIds.length) {
@@ -428,6 +431,7 @@ function planCourse(input: PlanInput): PlanResult {
     notes.push(`Only ${course.name} until ${new Date(`${focus.until}T12:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, as you asked.${elsewhere.length ? ` Still coming up in other courses: ${elsewhere.join("; ")}.` : ""}`);
   }
   for (const a of assignments) {
+    if (!a.tasks.length) notes.push(`StudyDesk doesn't have the sheet for ${a.title} (due ${formatDue(a.dueAt, today)}) yet. Drop it into Organize and the next quest works through it.`);
     const missing = openTasks(a, input.doneTaskIds).filter((t) => !tasks.some((x) => x.task.id === t.id));
     if (missing.length && daysBetween(today, a.dueAt.slice(0, 10)) <= 1) {
       notes.push(

@@ -132,6 +132,17 @@ export function setupTodo(draft: SemesterDraft, today: Day = toDay()): TodoItem[
     });
   }
 
+  // Deadlines whose sheet StudyDesk doesn't have (often found in the calendar): outside the daily limit, since they're due soon.
+  const sheets = results.flatMap((c) => draft.results[c.id].assignments.filter((a) => !a.tasks.length && a.dueAt.slice(0, 10) >= today).map((a) => `**${label(c)}:** ${a.title}, due ${a.dueAt.replace("T", " ")}`));
+  if (sheets.length)
+    items.push(
+      withSubs(done, "sheets", sheets, (open) => ({
+        title: `${open.length} ${open.length === 1 ? "sheet" : "sheets"} StudyDesk doesn't have yet`,
+        body: "Drop each sheet into the chat so a quest can work through it, or say if there's nothing to prepare.",
+        chatPrompt: `Next on your list: sheets I know are due but don't have. Drop each one here (a file, photo or the text), or tell me if there's nothing to prepare:\n\n${open.map((l) => `- ${l}`).join("\n")}`,
+      })),
+    );
+
   // Files Claude put in a course without being sure; the Courses page asks about them too.
   const unsure = draft.uploads.filter((u) => u.courseUnsure && u.courseId);
   if (unsure.length) {

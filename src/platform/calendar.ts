@@ -249,7 +249,7 @@ export function busyMinutesFromEvents(events: CalendarEvent[], day: Day): number
  * reach the calendar (scheduled tasks have no connectors), so it sizes
  * tomorrow's quest from this, the latest read, instead of a setup-time copy.
  */
-export type CalendarAhead = { readAt: number; from: Day; days: number; busy: Record<Day, number>; events?: Record<Day, string[]> };
+export type CalendarAhead = { readAt: number; from: Day; days: number; busy: Record<Day, number>; events?: Record<Day, string[]>; lines?: string[] };
 export const CALENDAR_AHEAD_DAYS = 14;
 /** Read again when the last read is older than this. */
 export const CALENDAR_REFRESH_MS = 3 * 60 * 60 * 1000;
@@ -257,7 +257,21 @@ export const CALENDAR_REFRESH_MS = 3 * 60 * 60 * 1000;
 /** Pure: one day's timed events as "09:00-10:30 Analysis". */
 export const dayLines = (events: CalendarEvent[], day: Day): string[] => events.filter((e) => e.date === day && e.start).map((e) => `${e.start}-${e.end} ${e.title}`);
 
-/** Pure: busy minutes and timed events ("09:00-10:30 Analysis") for each of `days` days from `from`. */
+/**
+ * Pure: every event as one dated line, all-day ones and descriptions included, for the nightly
+ * course check: deadlines often live only here ("Kreuzerl bis 11:00"). A description repeated under the same title is shown once.
+ */
+export function eventLines(events: CalendarEvent[]): string[] {
+  const seen = new Set<string>();
+  return events.map((e) => {
+    const k = `${e.title}|${e.description}`;
+    const desc = e.description && !seen.has(k) ? ` (${e.description.replace(/\n/g, " ")})` : "";
+    seen.add(k);
+    return `${e.date} ${e.start ? `${e.start}-${e.end}` : "all day"}: ${e.title}${e.location ? ` @ ${e.location}` : ""}${desc}`;
+  });
+}
+
+/** Pure: busy minutes and timed events ("09:00-10:30 Analysis") for each of `days` days from `from`, plus every event as a dated line. */
 export function aheadFromEvents(events: CalendarEvent[], from: Day, days: number, readAt: number): CalendarAhead {
   const busy: Record<Day, number> = {};
   const timed: Record<Day, string[]> = {};
@@ -266,7 +280,7 @@ export function aheadFromEvents(events: CalendarEvent[], from: Day, days: number
     busy[d] = busyMinutesFromEvents(events, d);
     timed[d] = dayLines(events, d);
   }
-  return { readAt, from, days, busy, events: timed };
+  return { readAt, from, days, busy, events: timed, lines: eventLines(events) };
 }
 
 /** Pure: the calendar's busy minutes on `day`, or undefined when the last read doesn't cover it. */
@@ -275,8 +289,8 @@ export function busyFromAhead(ahead: CalendarAhead | null | undefined, day: Day)
 }
 
 export function aheadIsStale(ahead: CalendarAhead | null | undefined, today: Day, now: number): boolean {
-  // A read from before timed events were kept (no `events`) can't place study times: read again.
-  return !ahead || !ahead.events || ahead.from !== today || now - ahead.readAt > CALENDAR_REFRESH_MS;
+  // A read from before timed events (`events`) or dated lines (`lines`) were kept is missing what tonight needs: read again.
+  return !ahead || !ahead.events || !ahead.lines || ahead.from !== today || now - ahead.readAt > CALENDAR_REFRESH_MS;
 }
 
 /** Reads the coming days again. Rejects with a CalendarError. */
