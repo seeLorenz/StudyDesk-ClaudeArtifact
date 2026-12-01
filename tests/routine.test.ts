@@ -305,6 +305,13 @@ describe("changing the nightly run through the StudyDesk chat", () => {
     expect(applyOps(r.desk, [{ op: "set_nightly", time: "25:00" }], { studentWords: "" }).errors[0]).toContain("HH:MM");
     // the new time needs a new scheduled task; the old one stops by its key
     expect(scheduleFits({ triggerId: "t", key: "k", timeZone: "Europe/Berlin", time: "22:00", createdAt: 0 }, "Europe/Berlin", "21:30")).toBe(false);
+    // a StudyDesk environment that appears (or goes away) needs a new task in it
+    const s = { triggerId: "t", key: "k", timeZone: "Europe/Berlin", time: "22:00", createdAt: 0 };
+    const setup = { environmentId: "env_d", triggerId: "a" };
+    expect(scheduleFits(s, "Europe/Berlin", "22:00", setup)).toBe(true);
+    expect(scheduleFits(s, "Europe/Berlin", "22:00", { ...setup, nightlyEnvId: "env_s" })).toBe(false);
+    expect(scheduleFits({ ...s, environmentId: "env_s" }, "Europe/Berlin", "22:00", { ...setup, nightlyEnvId: "env_s" })).toBe(true);
+    expect(scheduleFits({ ...s, environmentId: "env_s" }, "Europe/Berlin", "22:00", setup)).toBe(false);
   });
 
   it("ticks a setup to-do item off itself", () => {
@@ -348,7 +355,7 @@ describe("changing the nightly run through the StudyDesk chat", () => {
   });
 
   it("skips the parts the student turned off", async () => {
-    const { result } = await playNight(input({ profile: { ...profile, nightly: { time: "22:00", paused: false, grading: false, check: true, quest: false } } }));
+    const { result } = await playNight(input({ profile: { ...profile, nightly: { time: "22:00", paused: false, grading: false, check: true, quest: false, autoUpdate: true } } }));
     if (result.kind !== "done") throw new Error("not done");
     expect(result.writes.map((w) => w.path.join("/"))).toEqual(["routine"]);
     expect(result.log.join(" ")).toContain("Grading at night is turned off");
@@ -366,7 +373,7 @@ describe("the schedule", () => {
     expect(p).toContain("--key k123");
     expect(p).toContain("routine.mjs");
     expect(p).toContain("https://claude.ai/artifact/abc");
-    // built from the attached repository, never downloaded (auto mode refuses that)
+    // built from the StudyDesk environment's checkout, never downloaded (auto mode refuses that)
     expect(p).toContain("npm run build:routine");
     expect(p).not.toContain('path "routine.mjs"');
   });

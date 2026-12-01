@@ -1,6 +1,5 @@
 import { useEffect, useReducer, useState, type ReactNode } from "react";
 import { setupTodo, type TodoItem } from "./todo";
-import { repoTodo } from "../platform/schedule";
 import type { SemesterDraft } from "./types";
 
 type Props = {
@@ -9,8 +8,8 @@ type Props = {
   md: (blockId: string, text: string, label: string) => ReactNode;
   /** Puts the item's questions into the StudyDesk chat. */
   onStart: (item: TodoItem) => void;
-  /** The nightly task still needs its repository (src/platform/schedule.ts). */
-  repoStep: boolean;
+  /** The nightly run's step while no night has run yet (src/platform/schedule.ts), or null. */
+  repoStep: TodoItem | null;
 };
 
 /** How long a ticked item or part stays in view before it folds into "✓ N done". */
@@ -18,7 +17,7 @@ const LINGER_MS = 5 * 60_000;
 
 /** What StudyDesk still needs from the student, one item at a time (Organize's right side). */
 export function TodoList({ draft, update, md, onStart, repoStep }: Props) {
-  const todo = repoStep ? [repoTodo, ...setupTodo(draft)] : setupTodo(draft);
+  const todo = repoStep ? [repoStep, ...setupTodo(draft)] : setupTodo(draft);
   const left = todo.filter((t) => !t.done);
   const [openKey, setOpenKey] = useState<string | null>(null);
   // Done items and parts stay a few minutes, then fold into one line so the open ones stay in view.

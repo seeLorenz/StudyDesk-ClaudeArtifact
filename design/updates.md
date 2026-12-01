@@ -37,7 +37,7 @@ Release notes are the tag's message: `git tag -a v1.1 -m "Grading now shows the 
 
 ## How a student learns a new version exists
 
-The page has no internet, so it can't look. The **nightly run** already starts a cloud session every night: its program asks the session to fetch every `release.json` on the `releases` branch with a sparse git clone (the program itself never uses the network; see design/scheduled-runs.md) and writes `{ latest: "v1.1", notes, dataVersion }` into the student's `release` document. Only built releases are in `latest.json`, so the button never points at a release that isn't there yet. The page compares that with its own built-in version and shows **"Update to v1.1"** at the top of the Orchestrator panel, with the release notes. Nothing updates on its own: the student presses the button. A release whose data version is older than the student's data (only possible coming from a development build) isn't offered.
+The page has no internet, so it can't look. The **nightly run** already starts a cloud session every night: its program asks the session to fetch every `release.json` on the `releases` branch with a sparse git clone (the program itself never uses the network; see design/scheduled-runs.md) and writes `{ latest: "v1.1", notes, dataVersion }` into the student's `release` document. Only built releases are in `latest.json`, so the button never points at a release that isn't there yet. The page compares that with its own built-in version and shows **"Update to v1.1"** at the top of the Orchestrator panel, with the release notes. With automatic updates on (the default), the nightly run installs it itself the same night (below); otherwise the student presses the button. A release whose data version is older than the student's data (only possible coming from a development build) isn't offered.
 
 ### Checking by hand
 
@@ -70,6 +70,20 @@ Two small documents next to the student's data, not the profile (the profile is 
 5. **Check (code).** After upgrading (and on the first load of every new version, even when no step ran), the page validates every kind of record against what the new version expects (`src/updates/validate.ts`). Only if all of it passes are the upgraded records saved and `dataVersion` raised.
 6. **If anything fails,** nothing is saved, the old data stays as it was, and the student sees "This update didn't work. Go back to v1.0", which fires the same hand-off with the previous tag. The page keeps working read-only meanwhile: every save is refused at one place (`src/platform/host.ts`), so the new version can't write half-understood data. The upgrade is tried again on every load of that version. If saving failed halfway, going back also restores the backup.
 7. **What's new.** After a successful update, the Orchestrator posts a short note in its own words from the release notes ("Grading now shows…").
+
+### Automatic updates at night (2026-12-01)
+
+On by default; a checkbox in the version panel ("Install new versions automatically at night") and the StudyDesk chat (`set_nightly` `autoUpdate`) turn it off. Only a desk running a release updates itself: the page saves its version next to its build (`schedule.version`), and a branch build ("dev") is never replaced.
+
+After tonight's results are saved, if a newer release is offered (`offer()`, nothing pending or failed), the nightly program does the Update button's steps itself:
+
+1. downloads the data again (so the backup holds tonight's grades),
+2. writes the backup file, which the session uploads into the file store,
+3. records the update as pending in `updates` (the backups list as `keepBackups` leaves it; dropped backups go into `stale`, whose files the page deletes on its next load), then the session clones the release and publishes it onto the same link.
+
+Everything after that is the normal path: the next load of the page finishes the update (upgrade steps, checks, the what's-new note, "Go back" if the checks fail). The morning has no wait.
+
+*Rejected:* updating when the page next opens (the student waits about two minutes on the first open after a release; Lorenz chose the night).
 
 ### The nightly program after an update
 

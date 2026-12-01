@@ -4178,6 +4178,13 @@ input::placeholder {
   gap: 10px;
   margin: 4px 0 12px;
 }
+.version-auto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
 .version-head {
   margin: 14px 0 8px;
   font-size: 12px;

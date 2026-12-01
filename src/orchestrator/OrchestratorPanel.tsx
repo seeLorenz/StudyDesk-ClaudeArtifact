@@ -20,9 +20,9 @@ import { calendarForClaude, readCalendar, type CalendarError } from "../platform
 import { askClaude, canUseTools, claudeAvailable, errorCopy, maxImages, type AskError } from "../platform/claude";
 import { publish, subscribe, type Topics } from "../platform/deskBus";
 import { TodoList } from "../onboarding/TodoList";
-import { checkHandoff, type HandoffSetup } from "../platform/handoff";
+import { checkHandoff, NIGHTLY_ENV, type HandoffSetup } from "../platform/handoff";
 import { openRoutineStore } from "../platform/routineStore";
-import { createSchedule, runScheduleNow, scheduleFits, studentTimeZone } from "../platform/schedule";
+import { createSchedule, nightlyTodo, runScheduleNow, scheduleFits, studentTimeZone } from "../platform/schedule";
 import { nightlySettings, type RoutineDoc, type ScheduleInfo } from "../routine/nightly";
 import { applyShallow, applySweep, outboxOrder } from "../routine/apply";
 import { openMasteryStore, type MasteryData, type MasteryStore } from "../platform/masteryStore";
@@ -43,7 +43,7 @@ import { calendarTaskSetup, QUEST_CHANGED } from "../quests/times";
 import { GoBackCard, UpdateNotice } from "../updates/UpdateCards";
 import { loadRelease, loadUpdates, markAnnounced, updateEnv } from "../platform/updateStore";
 import { goBackTarget, offer } from "../updates/plan";
-import { APP_VERSION, BUILD_SHA, RELEASE_REPO } from "../updates/version";
+import { APP_VERSION, BUILD_SHA } from "../updates/version";
 import { plainNote, whatsNewTurns } from "../updates/whatsNew";
 import { emptyState, type Change, type ChatCard, type Job, type Notification, type OrchMessage, type OrchState, type PendingConfirm } from "./types";
 
@@ -123,14 +123,17 @@ export function OrchestratorPanel(props: Props) {
   const [nightly, setNightly] = useState<"on" | "off" | "failed">("off");
   const handoffRef = useRef<HandoffSetup | null>(null);
   const routineRef = useRef<RoutineDoc | null>(null);
-  // A night that ran proves the repository is attached to the nightly task; until then, To do asks for it.
+  // A night that ran proves the nightly task has the StudyDesk code; until then, To do asks for it.
   const [nightRan, setNightRan] = useState(true);
   /**
    * The nightly run's scheduled task, matching the student's time: made once,
    * and made again when the student changes the time (the old task then finds
    * a different key and does nothing).
    */
-  const ensureNightly = useCallback(async (os: OnboardingStore) => {
+  // One at a time: two overlapping calls (page load and a profile save) would each make a task.
+  const nightlyLine = useRef<Promise<void>>(Promise.resolve());
+  const ensureNightly = useCallback((os: OnboardingStore) => (nightlyLine.current = nightlyLine.current.then(() => ensureNightlyNow(os)).catch(() => setNightly("failed"))), []);
+  const ensureNightlyNow = async (os: OnboardingStore) => {
     const p = profileRef.current;
     const setup = handoffRef.current;
     if (!p) return;
@@ -145,14 +148,14 @@ export function OrchestratorPanel(props: Props) {
       setNightly("on");
     };
     // The nightly session builds the same StudyDesk as this page; after an update it builds the new one.
-    if (scheduleFits(p.schedule, tz, time)) return p.schedule!.build === BUILD_SHA ? setNightly("on") : save({ ...p.schedule!, build: BUILD_SHA });
+    if (scheduleFits(p.schedule, tz, time, setup)) return p.schedule!.build === BUILD_SHA && p.schedule!.version === APP_VERSION ? setNightly("on") : save({ ...p.schedule!, build: BUILD_SHA, version: APP_VERSION });
     if (!setup) return setNightly(p.schedule ? "failed" : "off");
     try {
       await save(await createSchedule({ ...setup, ...(p.handoff?.environmentId === setup.environmentId ? p.handoff : {}) }, tz, time));
     } catch {
       setNightly("failed");
     }
-  }, []);
+  };
   const today = toDay();
 
   // Everything the tools read lives in refs, so a reply sees the newest version.
@@ -339,9 +342,13 @@ export function OrchestratorPanel(props: Props) {
     const last = r?.nights[r.nights.length - 1];
     return {
       status: nightly === "failed" ? "couldn't be set up (cloud sessions needed)" : st.paused ? "paused" : `every day at ${st.time} (${p?.schedule?.timeZone})`,
-      parts: { grading: st.grading, coursesCheck: st.check, tomorrowsQuest: st.quest },
+      parts: { grading: st.grading, coursesCheck: st.check, tomorrowsQuest: st.quest, autoUpdate: st.autoUpdate },
       deepSweeps: Object.fromEntries([...names].map(([id, n]) => [n, draftRef.current?.sweepDates?.[id] ? `${draftRef.current.sweepDates[id]} (the student's date)` : r?.org[id]?.nextDeepSweep ?? "picked at the next nightly check"])),
-      lastNight: last ? { day: last.day, log: last.lines } : `none yet: the student still has to add the repository ${RELEASE_REPO} to the scheduled task "StudyDesk nightly run" (on their To do list)`,
+      lastNight: last
+        ? { day: last.day, log: last.lines }
+        : p?.schedule?.environmentId
+          ? `none yet: it runs in the student's ${NIGHTLY_ENV} cloud environment; the first night is still ahead`
+          : `none yet: the student still has to create the ${NIGHTLY_ENV} cloud environment (steps on their To do list, "Turn on the nightly run")`,
     };
   };
 
@@ -884,9 +891,11 @@ export function OrchestratorPanel(props: Props) {
   // Unseen check-ins show on Organize: a number when StudyDesk needs an answer, a dot for notes. Opening the chat marks them seen.
   const unseen = state.notifications.filter((n) => n.seenAt === null).length;
   const repoStep = ready && nightly === "on" && !nightRan;
-  const needs = state.notifications.filter((n) => n.seenAt === null && n.kind === "needs_answer").length + state.confirms.filter((c) => c.status === "waiting").length + (repoStep ? 1 : 0);
+  // Once the task runs in the StudyDesk environment, nothing is left for the student: no red count.
+  const envMoved = !!profile?.schedule?.environmentId;
+  const needs = state.notifications.filter((n) => n.seenAt === null && n.kind === "needs_answer").length + state.confirms.filter((c) => c.status === "waiting").length + (repoStep && !envMoved ? 1 : 0);
   const nightlyTime = profile?.schedule || nightly === "failed" ? nightlySettings(profile?.nightly).time : null;
-  // Red until a night has run: a task without the repository never runs.
+  // Red until a night has run: a task without the StudyDesk code never runs.
   const shownNightly = nightly === "on" && !nightRan ? "failed" : nightly;
   useEffect(() => onStatus({ needs, notes: unseen, nightly: shownNightly, nightlyTime }), [needs, unseen, shownNightly, nightlyTime, onStatus]);
   useEffect(() => {
@@ -1110,7 +1119,7 @@ export function OrchestratorPanel(props: Props) {
       {ready && draft ? (
         <TodoList
           draft={draft}
-          repoStep={repoStep}
+          repoStep={repoStep ? nightlyTodo(envMoved, nightlySettings(profile?.nightly).time) : null}
           update={(fn) => void commitDesk({ draft: fn(draftRef.current!), profile: profileRef.current! }).catch((e) => setError(message(e)))}
           md={(id, text) => (todoBlocks.current.set(id, text), md(id, text))}
           onStart={(t) => {

@@ -15,13 +15,14 @@ import { join, relative, sep } from "node:path";
 import type { MasteryData } from "../platform/masteryStore";
 import type { OutboxDoc } from "./apply";
 import { deferredAsk, type PendingCall } from "./deferred";
-import { runNightly, type NightInput, type RoutineDoc, type ScheduleInfo, type Write } from "./nightly";
+import { nightlySettings, runNightly, type NightInput, type RoutineDoc, type ScheduleInfo, type Write } from "./nightly";
 import { readReleases, releaseStepLines } from "./release";
 import { COLLECTION_KINDS, COLLECTION_KIND_LIST, DOC_KINDS, DOC_KIND_LIST, diffSnapshots, emptySnapshot, joinSnapshot, type Snapshot } from "../updates/layout";
 import { joinAll, partIdsOf, PARTS_COL, PARTS_DOC, splitDoc } from "../platform/bigDoc";
 import { dataVersionOf, upgrade } from "../updates/migrations";
 import { validateSnapshot } from "../updates/validate";
-import { DATA_VERSION } from "../updates/version";
+import { DATA_VERSION, isRelease, RELEASE_BRANCH, RELEASE_REPO } from "../updates/version";
+import { keepBackups, offer, readUpdates, type Pending, type ReleaseDoc } from "../updates/plan";
 
 const ME = "data/users/me";
 /** Collections to download (under data/users/me). Paths alternate collection/document. */
@@ -122,8 +123,8 @@ function collection<T>(all: Map<string, Loaded>, path: string): Array<{ id: stri
 
 // ---------- steps ----------
 
-function downloadStep(dir: string, url: string | null): void {
-  const data = join(dir, "data");
+function downloadStep(dir: string, url: string | null, folder = "data"): void {
+  const data = join(dir, folder);
   const where = url ? `url "${url}"` : `the StudyDesk url`;
   say([
     "NEXT STEP: download the student's StudyDesk data (into files, not into this conversation).",
@@ -249,6 +250,56 @@ function snapshotOf(all: Map<string, Loaded>): Snapshot {
   for (const k of DOC_KIND_LIST) s[k] = doc(all, DOC_KINDS[k]);
   for (const k of COLLECTION_KIND_LIST) s[k] = Object.fromEntries(collection<Record<string, unknown>>(all, COLLECTION_KINDS[k].join("/")).map((x) => [x.id, x.data]));
   return joinSnapshot(s as Snapshot, partsOf(all));
+}
+
+/**
+ * Auto-update (design/updates.md): after tonight's results are saved, a newer release is installed the way the
+ * Update button does it: fresh download, backup into the file store, the update recorded as pending, publish.
+ * The page finishes it on its next load (upgrade, checks, "Go back" if they fail). Returns false when there's nothing to do.
+ */
+function autoUpdateStep(dir: string, url: string, release: ReleaseDoc | null, version: string): boolean {
+  const after = join(dir, "after");
+  if (!existsSync(join(after, "READY"))) {
+    downloadStep(dir, url, "after");
+    return true;
+  }
+  const all = loadAll(after);
+  const snapshot = snapshotOf(all);
+  const doc = readUpdates(snapshot.updates);
+  const to = !doc.pending && !doc.failure ? offer(version, release, doc) : null;
+  if (!to || existsSync(join(dir, "published"))) return false;
+  const idFile = join(dir, "backup-id.txt");
+  const backupId = existsSync(idFile) ? readFileSync(idFile, "utf8").trim() : "";
+  if (!/^[0-9a-f]{32}$/.test(backupId)) {
+    const file = join(dir, "backup.json");
+    const text = JSON.stringify({ kind: "studydesk-backup", appVersion: version, dataVersion: doc.dataVersion, at: new Date().toISOString(), ...snapshot });
+    writeFileSync(file, text);
+    say([
+      `NEXT STEP: StudyDesk ${to.latest} is out and the student has automatic updates on. First save a backup of their data.`,
+      "",
+      `Upload the backup into the student's StudyDesk file store: Artifact action "publish" with url "${url}", file_path "${file}" and asset true. Write the uploaded file's id (32 hex characters) into ${idFile}, then run this program again with the same arguments.`,
+    ]);
+    return true;
+  }
+  const rel = join(dir, "releases-build");
+  const folder = join(rel, to.latest);
+  const k = keepBackups(doc.backups, { assetId: backupId, appVersion: version, dataVersion: doc.dataVersion, at: Date.now(), bytes: readFileSync(join(dir, "backup.json"), "utf8").length });
+  const pending: Pending = { kind: "update", from: version, to: to.latest, jobId: null, startedAt: Date.now(), backupId, notes: to.notes };
+  const file = join(dir, "updates.json");
+  writeFileSync(file, JSON.stringify({ ...doc, backups: k.keep, pending, stale: [...(doc.stale ?? []), ...k.drop.map((b) => b.assetId)], updatedAt: Date.now() }));
+  const v = all.get(`${ME}/updates`)?.version;
+  say([
+    `NEXT STEP: install StudyDesk ${to.latest} onto the student's own StudyDesk. Their data stays where it is: publishing to the same link replaces only the page and its program.`,
+    "",
+    `1. ArtifactData action "set" with url "${url}", collection "${ME}", doc_id "updates", file_path "${file}"${v ? `, if_version ${v}` : ""}.`,
+    `2. git clone -q --depth 1 --branch ${RELEASE_BRANCH} https://github.com/${RELEASE_REPO}.git ${rel}`,
+    `   ${folder} must hold index.html, routine.mjs and capabilities.json; if it doesn't, stop here and reply "StudyDesk ${to.latest} isn't built yet." NIGHTLY RUN FINISHED`,
+    `3. Artifact action "read" with url "${url}" (claude.ai refuses a publish to a link this session hasn't read; don't look through what comes back).`,
+    `4. Artifact action "publish" with url "${url}" (never without it: that would make a new, empty StudyDesk), file_path "${join(folder, "index.html")}", files {"routine.mjs": "${join(folder, "routine.mjs")}"} and capabilities = the JSON object in ${join(folder, "capabilities.json")}, exactly as it is. Nothing else. If it's refused because the page changed since you read it, read it again and publish again.`,
+    "",
+    `Then create the empty file ${join(dir, "published")} and run this program again with the same arguments.`,
+  ]);
+  return true;
 }
 
 // ---------- main ----------
@@ -379,9 +430,14 @@ async function main(): Promise<void> {
     return;
   }
   if (process.argv.includes("--saved")) {
+    // Only a release desk updates itself; a developer's branch build stays as it is.
+    const version = schedule?.version ?? "";
+    if (!dry && nightlySettings(profile?.nightly).autoUpdate && isRelease(version) && autoUpdateStep(dir, url, readReleases(dir, night.now) ?? null, version)) return;
+    const installed = existsSync(join(dir, "published")) ? readReleases(dir, night.now)?.latest : null;
     say([
       "NIGHTLY RUN FINISHED. Tonight's log for the student:",
       ...result.log.map((l) => `- ${l}`),
+      ...(installed ? [`- Installed StudyDesk ${installed} (a backup was saved first).`] : []),
       "",
       "Reply with that log and end the session. Don't write anything else.",
     ]);

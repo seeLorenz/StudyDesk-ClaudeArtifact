@@ -24,7 +24,11 @@ export const MAX_JOB_BYTES = 56_000;
 export const START_TIMEOUT_MS = 15 * 60_000;
 export const QUIET_TIMEOUT_MS = 40 * 60_000;
 
-export type HandoffSetup = { environmentId: string; triggerId: string; artifactUrl?: string };
+/** The name of the cloud environment each student makes once for the nightly run. */
+export const NIGHTLY_ENV = "StudyDesk";
+
+/** nightlyEnvId: the student's own "StudyDesk" environment, whose setup script brings the code the nightly run builds (src/platform/schedule.ts). */
+export type HandoffSetup = { environmentId: string; triggerId: string; artifactUrl?: string; nightlyEnvId?: string };
 
 export type HandoffState =
   | { kind: "ready"; setup: HandoffSetup }
@@ -103,13 +107,14 @@ export async function checkHandoff(saved: Partial<HandoffSetup> | undefined, con
   if (missing.length) return { kind: "off", reason: "no_tools", detail: `Missing for this page: ${missing.join(", ")}. Available: ${tools.join(", ") || "none"}.` };
   if (auth !== "connected" && !connect) return { kind: "ask" };
   try {
-    const envs = await call<{ environments?: Array<{ environment_id: string; state?: string; kind?: string }> }>("list_environments", { limit: 20 });
+    const envs = await call<{ environments?: Array<{ environment_id: string; name?: string; state?: string; kind?: string }> }>("list_environments", { limit: 20 });
     const active = (envs.environments ?? []).filter((e) => !e.state || e.state === "active");
     const env = active.find((e) => e.environment_id === saved?.environmentId) ?? active.find((e) => e.kind === "anthropic_cloud") ?? active[0];
     if (!env) return { kind: "off", reason: "no_environment" };
     const same = saved?.environmentId === env.environment_id;
     const triggerId = (same && saved?.triggerId) || (await createAgentTask(env.environment_id));
-    return { kind: "ready", setup: { environmentId: env.environment_id, triggerId, ...(saved?.artifactUrl ? { artifactUrl: saved.artifactUrl } : {}) } };
+    const nightlyEnvId = active.find((e) => e.name?.trim().toLowerCase() === NIGHTLY_ENV.toLowerCase())?.environment_id;
+    return { kind: "ready", setup: { environmentId: env.environment_id, triggerId, ...(saved?.artifactUrl ? { artifactUrl: saved.artifactUrl } : {}), ...(nightlyEnvId ? { nightlyEnvId } : {}) } };
   } catch (e) {
     const code = codeOf(e);
     if (code === "not_granted") return { kind: "declined" };
