@@ -1,7 +1,7 @@
 {
-  "version": "v1.2.2",
-  "notes": "Ask StudyDesk for another quest once today's is handed in, or swap an unstarted one, with your own length and course. Focus on one course until a date you pick; other courses' deadlines show as a note. Dismiss buttons hand a quest or part to StudyDesk: dismissed parts count as done but aren't graded and earn nothing. Organize puts the chat in the middle, with To do as a side panel you can hide and finished items folded away. Send to developer has Claude write a clear, anonymous issue, and wish and quest reason texts read more cleanly.",
+  "version": "v1.2.3",
+  "notes": "\"Explain it\" parts have you explain a skill that's coming back in your own words, graded for gaps. Study plans are if-then plans: calendar entries say when, where and which part to open. Ask no longer scrolls the page past its content, formulas stick to KaTeX commands and Claude repairs one that still fails, note follow-ups show as bubbles, and Ask reports only real hand-offs and logs gaps on its own. Ticked to-dos fold away after 5 minutes, and the Done quests list is paged. The sidebar shows the nightly run in red until a night has run, each night refreshes Ask's example questions, and To do reminds you to attach the repo to the nightly run. New transparent SD logo.",
   "dataVersion": 1,
-  "builtAt": "2026-11-25T14:05:43.631Z",
-  "commit": "ebc9afd491906bca021c7f5fc53d71e3f97a4dd7"
+  "builtAt": "2026-12-01T05:48:21.075Z",
+  "commit": "36a201070b855f8013317be0439ab797cd403922"
 }
