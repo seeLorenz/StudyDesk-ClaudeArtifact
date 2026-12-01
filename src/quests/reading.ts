@@ -8,13 +8,15 @@ import { QUEST_CONFIG } from "./config";
 import type { QuestRecord } from "./types";
 
 const DISPLAY = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g;
+const GRAPH = /```graph[\s\S]*?(```|$)/g;
 const INLINE = /\$[^$\n]+\$|\\\([\s\S]+?\\\)/g;
 
-/** Size of a text in word-equivalents: words, plus extra for each formula (formulas read slowly). */
+/** Size of a text in word-equivalents: words, plus extra for each formula (formulas read slowly); a graph counts as a displayed formula. */
 export function textSize(md: string): number {
   const { displayFormula, inlineFormula } = QUEST_CONFIG.reading;
   let size = 0;
   const words = md
+    .replace(GRAPH, () => ((size += displayFormula), " "))
     .replace(DISPLAY, () => ((size += displayFormula), " "))
     .replace(INLINE, () => ((size += inlineFormula), " "))
     .split(/\s+/)

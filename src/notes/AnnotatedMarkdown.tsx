@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { Note } from "../chat/types";
 import { useMarkdown } from "../chat/Markdown";
 import { drawAnchor, placeHost } from "../lib/highlight";
+import { mountGraphs } from "../lib/graphView";
 import { NoteCard } from "../chat/NoteCard";
 import type { PendingAttachment } from "../lib/files";
 
@@ -72,6 +73,7 @@ export const AnnotatedMarkdown = memo(function AnnotatedMarkdown({
       if (!drawn.get(note.id) || !placeHost(body, note.id, host)) body.prepend(host);
       shown.push({ id: note.id, host });
     }
+    mountGraphs(body);
     for (const id of hostsRef.current.keys()) if (!notes.some((n) => n.note.id === id)) hostsRef.current.delete(id);
     setOpen((prev) => (prev.length === shown.length && prev.every((p, i) => p.id === shown[i].id && p.host === shown[i].host) ? prev : shown));
     setMissing((prev) => (prev.join() === gone.join() ? prev : gone));
@@ -80,7 +82,7 @@ export const AnnotatedMarkdown = memo(function AnnotatedMarkdown({
 
   const onBodyClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
-    if (target.closest(".note-host")) return;
+    if (target.closest(".note-host, .sd-graph")) return;
     const hit = target.closest<HTMLElement>("mark[data-note], sup[data-note]");
     if (!hit || window.getSelection()?.toString()) return;
     const id = hit.dataset.note!;
