@@ -84,7 +84,7 @@ The full design, in plain English, is in [`design/`](design/README.md).
 
 1. At [claude.ai/code](https://claude.ai/code), start a new session and paste:
 
-   > Set up StudyDesk for me from github.com/seeLorenz/studydesk. Follow its INSTALL.md.
+   > Set up StudyDesk for me from github.com/seeLorenz/StudyDesk-ClaudeArtifact. Follow its INSTALL.md.
 
 2. Claude builds StudyDesk and gives you a link. Say yes if it asks for permission to run its steps.
 3. Open the link. That's your StudyDesk. Bookmark it, because it's where all your data lives.
@@ -116,7 +116,7 @@ Releases are git tags (`v1`, `v1.1`, …). Changes on `main` never reach anyone'
 
 **Planned, not built yet:** when a new release is out, StudyDesk will show "Update to v1.1" in Organize. Pressing it has your own Claude session put the new version onto your StudyDesk link, so your data stays, then checks and upgrades your data in code, with a way back if anything fails. The full plan is in [`design/updates.md`](design/updates.md).
 
-Until then, you can update by asking Claude the same way as in setup: "Update my StudyDesk from github.com/seeLorenz/studydesk. Follow its INSTALL.md." Claude puts the new version onto your existing StudyDesk link, so your data stays.
+Until then, you can update by asking Claude the same way as in setup: "Update my StudyDesk from github.com/seeLorenz/StudyDesk-ClaudeArtifact. Follow its INSTALL.md." Claude puts the new version onto your existing StudyDesk link, so your data stays.
 
 <br>
 
@@ -126,9 +126,9 @@ StudyDesk gets better with every student who uses it, so please tell us what you
 
 You'll need a free GitHub account to post.
 
-- **Something broke or felt wrong?** [Report a problem](https://github.com/seeLorenz/studydesk/issues/new?template=bug.yml). A short form asks what you did and what happened. A screenshot helps a lot.
-- **An idea to make it better?** [Share it](https://github.com/seeLorenz/studydesk/issues/new?template=idea.yml), even a small one. What would save you time?
-- **Want to see what's already known?** Look through the [open issues](https://github.com/seeLorenz/studydesk/issues) and add a 👍 or a comment to the ones you care about.
+- **Something broke or felt wrong?** [Report a problem](https://github.com/seeLorenz/StudyDesk-ClaudeArtifact/issues/new?template=bug.yml). A short form asks what you did and what happened. A screenshot helps a lot.
+- **An idea to make it better?** [Share it](https://github.com/seeLorenz/StudyDesk-ClaudeArtifact/issues/new?template=idea.yml), even a small one. What would save you time?
+- **Want to see what's already known?** Look through the [open issues](https://github.com/seeLorenz/StudyDesk-ClaudeArtifact/issues) and add a 👍 or a comment to the ones you care about.
 
 Please leave out personal details (names, grades, school accounts). Everything posted there is public.
 

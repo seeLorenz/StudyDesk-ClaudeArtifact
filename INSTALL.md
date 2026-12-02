@@ -1,6 +1,6 @@
 # Installing StudyDesk (instructions for Claude)
 
-This file is for **Claude**, not for students. A student opens [claude.ai/code](https://claude.ai/code) and asks something like "Set up StudyDesk for me from github.com/seeLorenz/studydesk". The session then follows the steps below. Students don't need to read or understand any of it.
+This file is for **Claude**, not for students. A student opens [claude.ai/code](https://claude.ai/code) and asks something like "Set up StudyDesk for me from github.com/seeLorenz/StudyDesk-ClaudeArtifact". The session then follows the steps below. Students don't need to read or understand any of it.
 
 ## What you're making
 
@@ -8,10 +8,10 @@ A claude.ai artifact that belongs to the student: their own StudyDesk, with its 
 
 ## Steps
 
-1. **Get the newest release.** Clone the `releases` branch of `https://github.com/seeLorenz/studydesk`:
+1. **Get the newest release.** Clone the `releases` branch of `https://github.com/seeLorenz/StudyDesk-ClaudeArtifact`:
 
    ```sh
-   git clone --depth 1 --branch releases https://github.com/seeLorenz/studydesk studydesk-releases
+   git clone --depth 1 --branch releases https://github.com/seeLorenz/StudyDesk-ClaudeArtifact studydesk-releases
    ```
 
    `latest.json` at the top names the newest version (`"version": "v1.1"`). Its folder (`v1.1/`) holds everything, already built: `index.html` (the page), `routine.mjs` (the nightly program), `capabilities.json` (the capabilities to publish with) and `release.json`. You don't need a fork, npm, or a build, and you don't push anything.
@@ -19,7 +19,7 @@ A claude.ai artifact that belongs to the student: their own StudyDesk, with its 
 2. **Only if there's no `releases` branch or no `latest.json` yet** (no version has been released), build from `main` instead:
 
    ```sh
-   git clone --depth 1 https://github.com/seeLorenz/studydesk
+   git clone --depth 1 https://github.com/seeLorenz/StudyDesk-ClaudeArtifact studydesk
    cd studydesk && npm ci && npm run build
    ```
 
@@ -51,5 +51,5 @@ A claude.ai artifact that belongs to the student: their own StudyDesk, with its 
 
 - **Cloning fails:** tell the student what failed. Don't publish anything half-finished.
 - **`npm ci` fails or is blocked** (only when building from `main`): tell the student what failed. Don't publish a half-built page.
-- **The build fails:** report the error. Don't change the code to make it pass; the student can report it at `https://github.com/seeLorenz/studydesk/issues`.
+- **The build fails:** report the error. Don't change the code to make it pass; the student can report it at `https://github.com/seeLorenz/StudyDesk-ClaudeArtifact/issues`.
 - **A capability is refused:** publish without it only if it's `mcp` (StudyDesk then works without the calendar import, cloud sessions and the nightly run), and tell the student. Any other refused capability means StudyDesk won't work; stop and explain.

@@ -23,7 +23,7 @@ export const BUILD_ID = BUILD_COMMIT ? `${APP_VERSION}@${BUILD_COMMIT}` : APP_VE
 export const DEV_CHANNEL = "main";
 
 /** The public repository releases come from. A fork can build with its own (VITE_STUDYDESK_REPO). */
-export const RELEASE_REPO: string = (import.meta.env?.VITE_STUDYDESK_REPO as string | undefined) || "seeLorenz/studydesk";
+export const RELEASE_REPO: string = (import.meta.env?.VITE_STUDYDESK_REPO as string | undefined) || "seeLorenz/StudyDesk-ClaudeArtifact";
 export const RELEASE_BRANCH = "releases";
 
 /** "v1.10.2" → [1, 10, 2]; anything else (like "dev") → null. */

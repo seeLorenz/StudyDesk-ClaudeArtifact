@@ -3,7 +3,7 @@
 // what StudyDesk can't do at all (then it says so and saves a wish).
 // design/capabilities.md.
 
-import { APP_VERSION } from "../updates/version";
+import { APP_VERSION, RELEASE_REPO } from "../updates/version";
 
 export type Chat = "panel" | "setup";
 const NAMES: Record<Chat, string> = { panel: "the StudyDesk chat (Ctrl J, and on the Organize page)", setup: "the semester setup page" };
@@ -43,7 +43,7 @@ export function toolsFor<T extends { name: string }>(chat: Chat, tools: T[]): T[
   return tools.filter((t) => granted.has(t.name));
 }
 
-export const WISH_URL = "https://github.com/seeLorenz/StudyDesk/issues/new";
+export const WISH_URL = `https://github.com/${RELEASE_REPO}/issues/new`;
 
 /** The issue Claude writes for a wish: the developer reads it, so it's anonymous and says why StudyDesk sent it. */
 export type Wish = { text: string; title?: string; asked?: string; missing?: string; fix?: string };
