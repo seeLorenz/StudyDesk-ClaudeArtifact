@@ -1015,7 +1015,7 @@ function dedupe(skills) {
 const APP_VERSION = "dev";
 const DATA_VERSION = 1;
 const DEV_CHANNEL = "main";
-const RELEASE_REPO = "seeLorenz/StudyDesk";
+const RELEASE_REPO = "seeLorenz/StudyDesk-ClaudeArtifact";
 const RELEASE_BRANCH = "releases";
 function parseVersion(v) {
   const m = /^v(\d+(?:\.\d+)*)$/.exec(String(v ?? "").trim());
@@ -1034,7 +1034,7 @@ function compareVersions(a, b) {
   }
   return 0;
 }
-const WISH_URL = "https://github.com/seeLorenz/StudyDesk/issues/new";
+const WISH_URL = `https://github.com/${RELEASE_REPO}/issues/new`;
 const wishLink = (w, chat) => {
   const cap = (s = "", n = 600) => s.trim().slice(0, n);
   const enc = (s) => encodeURIComponent(s).replace(/\(/g, "%28").replace(/\)/g, "%29");
