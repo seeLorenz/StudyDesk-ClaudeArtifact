@@ -41,7 +41,7 @@ export const ORG_CONFIG = {
 };
 
 /** Operations the nightly run may apply on its own. Everything else waits for the student. */
-export const NIGHTLY_OPS = new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language", "add_wish"]);
+export const NIGHTLY_OPS = new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language", "add_wish", "add_action"]);
 
 export type ShallowResult = {
   ops: Operation[];
@@ -96,6 +96,8 @@ For each course, check whether anything StudyDesk relies on has changed or is mi
 
 **Rhythms.** If a course's deadlines come in a rhythm (say every Wednesday 11:00, from its homework and the calendar) and the next one in that rhythm within two weeks is in neither, don't add it: ask "Is there a <course> sheet due <weekday, date, time>?".
 
+**Things the student must do.** Anything you find that needs the student to act (an exam or course registration opens, a group sign-up, a form or fee, picking something up) is an add_action, never only an add_fact: a short title saying what to do ("Register for the GET VO exam"), the day it opens or is due, the time if the source names one. One per thing, not one per exam date.
+
 **Data you need.** The student's StudyDesk data is in files next to this conversation (the instructions above say where): open what matters before you decide, e.g. past quests and grades, the course's files. If data StudyDesk doesn't keep at all would change what you'd do, save one wish (add_wish) for the developer; not one of the wishes already saved.
 
 Then pick, per course, the date of the next deep sweep (a full re-reading of the course's materials and pages): sooner when an exam phase or a new block of material is near, later in quiet weeks. Between ${ORG_CONFIG.minDaysBetweenSweeps} and ${ORG_CONFIG.maxDaysBetweenSweeps} days from today.
@@ -116,6 +118,7 @@ A JSON array of operations, [] when nothing changed. Only these:
 - {"op":"set_due","course":"<id>","homework":"<homework id or title>","dueAt":"YYYY-MM-DDTHH:MM","source":"..."}
 - {"op":"add_homework","course":"<id>","title":"...","dueAt":"YYYY-MM-DDTHH:MM","tasks":[{"label":"1a","text":"<task word for word>","skill":"<skill name from the list>","points":null}],"source":"..."}
 - {"op":"add_fact","course":"<id>","text":"<what you found, one sentence, with the source>"}
+- {"op":"add_action","course":"<id>","title":"<what the student must do, starting with the verb>","date":"YYYY-MM-DD","time":"HH:MM" or null,"source":"..."}
 - {"op":"add_wish","text":"<what you'd need, one sentence for the student>","title":"<what to build, under 80 characters>","asked":"...","missing":"...","fix":"..."} (title, asked, missing and fix become the developer's public GitHub issue: nothing about the student, no names, school, courses or dates)
 === QUESTIONS ===
 At most ${ORG_CONFIG.maxQuestionsPerCourse} per course, only what the student must answer and you couldn't find. One per line: "<course id>: <question>". Write "none" when there is nothing.

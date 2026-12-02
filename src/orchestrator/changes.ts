@@ -452,6 +452,25 @@ export function applyOps(
         lines.push(`Noted${c ? ` for ${c.name}` : ""}: "${text}"`);
         break;
       }
+      case "add_action": {
+        // Something only the student can do. It becomes a To do (and a calendar entry when dated), never only a note.
+        const title = str(op.title);
+        const c = op.course ? course(op) : null;
+        const date = str(op.date);
+        const time = op.time ? hhmm(str(op.time)) : null;
+        if (!title || (op.course && !c) || (date && !isRealDay(date)) || (op.time && !time)) {
+          if (!title) errors.push("add_action: needs the title (what the student must do).");
+          if (date && !isRealDay(date)) errors.push(`add_action: "${date}" is not a day (YYYY-MM-DD).`);
+          if (op.time && !time) errors.push(`add_action: "${str(op.time)}" is not a time (HH:MM).`);
+          break;
+        }
+        const list = desk.draft.actions ?? [];
+        if (list.some((a) => a.courseId === (c?.id ?? null) && a.title.toLowerCase() === title.toLowerCase())) break;
+        touch("actions", [...list, { id: uid(), courseId: c?.id ?? null, title, date: date || null, time: date ? time : null, note: str(op.why ?? op.note), addedAt: now }]);
+        const inCalendar = date && desk.draft.calendarImportedAt && desk.draft.calendarLive !== false;
+        lines.push(`To do: "${title}"${date ? `, ${shortDate(time ? `${date}T${time}` : date)}` : ""}${inCalendar ? ", also in your calendar" : ""}`);
+        break;
+      }
       case "add_gap": {
         // A gap the tutor noticed: an existing skill, or a new fundamental once Claude saw the list and found none.
         const c = course(op);
