@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-02-surface-actions",
+  "branch": "claude/nightly-2026-12-02-surface-actions",
+  "notes": "Nightly run: ask for missing sheets, turn found actions into To dos",
+  "dataVersion": 1,
+  "builtAt": "2026-12-02T03:01:23.867Z",
+  "commit": "16a67455f025da856174f029fabb9bf60aabc98f"
+}
