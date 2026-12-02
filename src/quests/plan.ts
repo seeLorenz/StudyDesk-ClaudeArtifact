@@ -72,9 +72,9 @@ const needsTeaching = (st: SkillState | undefined) => !st || st.stage === "new" 
 
 const openTasks = (a: Assignment, done: Set<string>) => a.tasks.filter((t) => !done.has(t.id));
 
-/** Open homework due from now to the lookahead, most urgent first. One without tasks (sheet not in StudyDesk yet) stays open until it's due. */
-export function upcomingAssignments(semester: Semester, today: Day, nowLocal: string, done: Set<string>, courseId?: string): Assignment[] {
-  const until = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
+/** Open homework due from now to the lookahead (or `days`), most urgent first. One without tasks (sheet not in StudyDesk yet) stays open until it's due. */
+export function upcomingAssignments(semester: Semester, today: Day, nowLocal: string, done: Set<string>, courseId?: string, days = QUEST_CONFIG.assignmentLookaheadDays): Assignment[] {
+  const until = addDays(today, days);
   return semester.assignments
     .filter((a) => (!courseId || a.courseId === courseId) && a.dueAt >= nowLocal && a.dueAt.slice(0, 10) <= until)
     .filter((a) => !a.tasks.length || openTasks(a, done).length > 0)
@@ -106,39 +106,142 @@ export function focusNow(semester: Semester, today: Day): Focus | null {
 }
 
 /**
- * The course that needs today's quest most. A focus the student set wins. Homework due within a couple of
- * days wins if it's due before the exam; otherwise the exam with the most open
+ * The course that needs today's quest most. A focus the student set wins. Homework that can't wait
+ * (urgentHomework) wins if it's due before the exam; otherwise the exam with the most open
  * skills per day left; otherwise the earliest homework, else the first course.
  */
-function pickCourse(input: PlanInput, exam: KeyDate | undefined): string {
+function pickCourse(input: PlanInput, exam: KeyDate | undefined, urgent: Set<string>): string {
   if (input.courseId) return input.courseId;
   const focus = focusNow(input.semester, input.today);
   if (focus) return focus.courseId;
-  const hw = upcomingAssignments(input.semester, input.today, input.nowLocal, input.doneTaskIds)[0];
-  const hwDay = hw?.dueAt.slice(0, 10);
-  if (exam && !(hwDay && hwDay <= addDays(input.today, QUEST_CONFIG.urgentWithinDays) && hwDay < exam.date)) return exam.courseId;
-  return hw?.courseId ?? input.semester.courses[0].id;
+  const all = upcomingAssignments(input.semester, input.today, input.nowLocal, input.doneTaskIds, undefined, QUEST_CONFIG.slackCheckDays);
+  const pressing = all.find((a) => urgent.has(a.id));
+  if (exam && !(pressing && pressing.dueAt.slice(0, 10) < exam.date)) return exam.courseId;
+  return (pressing ?? upcomingAssignments(input.semester, input.today, input.nowLocal, input.doneTaskIds)[0])?.courseId ?? input.semester.courses[0].id;
+}
+
+/** A day's study minutes: the goal minus lectures (today: the live calendar too), sized by recent pace. */
+function dayBudget(input: PlanInput, day: Day) {
+  const weekday = weekdayOf(day);
+  // A day off (set through the Orchestrator) has no study time.
+  const goal = input.semester.daysOff?.includes(day) ? 0 : input.semester.studyGoal[weekday] ?? 0;
+  const fixedBusy = busyMinutes(input.semester.timetable, weekday);
+  // Today's calendar is the live source; the weekly timetable covers lectures that aren't in it.
+  const busy = day === input.today && input.calendarBusyMinutes !== undefined ? Math.max(input.calendarBusyMinutes, fixedBusy) : fixedBusy;
+  return { goal, busy, ...questBudget(goal, busy, input.attempts, input.today, input.reading?.minutesByDay) };
 }
 
 /**
- * Plans the course that needs it most. If that course has nothing to do, the next course with the
- * nearest deadline gets the day instead, unless the student chose the course or set a focus.
+ * Homework that needs work today. Homework is done one sheet at a time, earliest deadline first, so a
+ * later sheet normally waits its turn. It can't wait when it's due within a couple of days, or when
+ * the slack check says waiting would make it late: the expected time of its open tasks plus every
+ * earlier sheet's is more than the study time of the days before it's due.
+ */
+export function urgentHomework(input: PlanInput): Set<string> {
+  const { semester, today, attempts } = input;
+  const byId = new Map(semester.skills.map((s) => [s.id, s]));
+  const slowness = slownessFactor(semester.skills, attempts);
+  const out = new Set<string>();
+  let need = 0;
+  let free = 0;
+  let day = today;
+  for (const a of upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, undefined, QUEST_CONFIG.slackCheckDays)) {
+    const due = a.dueAt.slice(0, 10);
+    for (; day < due; day = addDays(day, 1)) free += dayBudget(input, day).budgetMinutes;
+    for (const t of openTasks(a, input.doneTaskIds)) {
+      const sk = byId.get(t.skillId);
+      if (sk) need += expectedMinutes(sk, attempts, slowness);
+    }
+    if (due <= addDays(today, QUEST_CONFIG.urgentWithinDays) || need > free) out.add(a.id);
+  }
+  return out;
+}
+
+/**
+ * Plans the course that needs it most, then mixes in other courses (mix). If that course has nothing
+ * to do, the next course with the nearest deadline gets the main block instead. A course the student
+ * chose or a focus they set keeps the whole day to that course.
  */
 export function planQuest(input: PlanInput): PlanResult {
   const first = planCourse(input);
-  if (first.kind !== "nothing_to_do" || input.courseId || focusNow(input.semester, input.today)) return first;
+  if (first.kind === "no_time" || input.courseId || focusNow(input.semester, input.today)) return first;
+  if (first.kind === "quest") return { kind: "quest", quest: mix(input, first.quest) };
   const { semester, today, nowLocal } = input;
   const next = (id: string) =>
     [...semester.keyDates.filter((k) => k.courseId === id && k.date >= today).map((k) => k.date), ...semester.assignments.filter((a) => a.courseId === id && a.dueAt >= nowLocal).map((a) => a.dueAt.slice(0, 10))].sort()[0] ?? "~";
   const rest = semester.courses.filter((c) => c.id !== first.courseId).sort((a, b) => next(a.id).localeCompare(next(b.id)));
   for (const c of rest) {
     const r = planCourse({ ...input, courseId: c.id });
-    if (r.kind === "quest") return r;
+    if (r.kind === "quest") return { kind: "quest", quest: mix(input, r.quest) };
   }
   return first;
 }
 
-function planCourse(input: PlanInput): PlanResult {
+/**
+ * Two or three courses a day (design/quest-creation.md, "Mixed days"). The main course's work that
+ * can't wait comes first; then other courses: their homework, earliest deadline first, then a short
+ * spaced review (at most mixedReviewShare of the day); the main course's later homework and new
+ * skills get the rest. In the main course's exam week only other homework that can't wait gets in.
+ */
+function mix(input: PlanInput, full: Quest): Quest {
+  const { semester, today } = input;
+  const mainId = full.courseId;
+  const core = planCourse({ ...input, courseId: mainId }, { core: true });
+  let free = full.budgetMinutes - (core.kind === "quest" ? core.quest.plannedMinutes : 0);
+  const examWeek = examsSoon(semester, today).some((k) => k.courseId === mainId);
+  const urgent = urgentHomework(input);
+  const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
+  const homework = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, undefined, QUEST_CONFIG.slackCheckDays).filter((a) => urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead);
+  const due = (id: string) => homework.find((a) => a.courseId === id)?.dueAt ?? "~";
+  const sides: Quest[] = [];
+  for (const c of semester.courses.filter((x) => x.id !== mainId).sort((a, b) => due(a.id).localeCompare(due(b.id)))) {
+    if (sides.length >= QUEST_CONFIG.maxCoursesPerDay - 1) break;
+    const hw = homework.filter((a) => a.courseId === c.id);
+    // Homework that can't wait always gets its block (its first task even over budget).
+    const pressing = hw.some((a) => urgent.has(a.id));
+    if (!pressing && (examWeek || free < QUEST_CONFIG.minBlockMinutes)) continue;
+    const cap = Math.max(0, hw.length ? free : Math.min(free, full.budgetMinutes * QUEST_CONFIG.mixedReviewShare));
+    const r = planCourse({ ...input, courseId: c.id }, { side: true, cap });
+
+    if (r.kind !== "quest") continue;
+    sides.push(r.quest);
+    free -= r.quest.plannedMinutes;
+  }
+  if (!sides.length) return full;
+  // The main course's later homework and new skills get what's left.
+  const main = planCourse({ ...input, courseId: mainId }, { cap: full.budgetMinutes - sides.reduce((m, q) => m + q.plannedMinutes, 0) });
+  const blocks = main.kind === "quest" ? [main.quest, ...sides] : sides;
+  const name = (q: Quest) => semester.courses.find((c) => c.id === q.courseId)!.name;
+  let partN = 0;
+  let pn = 0;
+  const parts: Quest["parts"] = blocks.flatMap((q, i) =>
+    q.parts.map((p) =>
+      p.kind === "learn"
+        ? { ...p, id: `part${++partN}` }
+        : { ...p, id: `part${++partN}`, ...(i && { title: `${name(q)}: ${p.title}`, courseId: q.courseId }), problems: p.problems.map((x) => ({ ...x, id: `p${++pn}` })) },
+    ),
+  );
+  const [head] = blocks;
+  return {
+    ...head,
+    parts,
+    plannedMinutes: parts.reduce((m, p) => m + partMinutes(p), 0),
+    notes: [...head.notes, ...blocks.slice(1).flatMap((q) => [`Also today, ${name(q)}: ${q.reason}`, ...q.notes])],
+  };
+}
+
+/** The quest's courses, main one first, as "Calculus + Physics". */
+export function questCourseNames(semester: Pick<Semester, "courses">, quest: Quest): string {
+  const ids = new Set([quest.courseId, ...quest.parts.flatMap((p) => (p.kind !== "learn" && p.courseId ? [p.courseId] : []))]);
+  return [...ids].map((id) => semester.courses.find((c) => c.id === id)?.name).filter(Boolean).join(" + ");
+}
+
+/**
+ * One course's block. `side`: a short block of another course on a mixed day (no new skills, no
+ * Explain it, no notes about the day's time). `core`: only what can't wait (gaps, urgent homework,
+ * reviews, exam skills). `cap`: the minutes this block may fill, instead of the day's budget.
+ */
+function planCourse(input: PlanInput, opts: { side?: boolean; core?: boolean; cap?: number } = {}): PlanResult {
   const { semester, today, attempts, reviews } = input;
   applyQuestSettings(semester.questSettings);
   const skills = semester.skills;
@@ -151,7 +254,8 @@ function planCourse(input: PlanInput): PlanResult {
   const load = (k: KeyDate) => open(k) / Math.max(1, daysBetween(today, k.date));
   const exam = exams.filter((k) => open(k) > 0).sort((a, b) => load(b) - load(a) || (a.date < b.date ? -1 : 1))[0];
 
-  const courseId = pickCourse(input, exam);
+  const urgent = urgentHomework(input);
+  const courseId = pickCourse(input, exam, urgent);
   const course = semester.courses.find((c) => c.id === courseId)!;
   const target = semester.targets.find((t) => t.courseId === courseId);
   const byId = new Map(skills.map((s) => [s.id, s]));
@@ -166,16 +270,11 @@ function planCourse(input: PlanInput): PlanResult {
   const expMin = (s: Skill) => Math.max(1, Math.round(expectedMinutes(s, attempts, slowness)));
 
   // ---- time ----
-  const weekday = weekdayOf(today);
-  // A day off (set through the Orchestrator) has no study time.
-  const goal = semester.daysOff?.includes(today) ? 0 : semester.studyGoal[weekday] ?? 0;
-  const fixedBusy = busyMinutes(semester.timetable, weekday);
-  // Today's calendar is the live source; the weekly timetable covers lectures that aren't in it.
-  const busy = input.calendarBusyMinutes !== undefined ? Math.max(input.calendarBusyMinutes, fixedBusy) : fixedBusy;
-  const budget = questBudget(goal, busy, attempts, today, input.reading?.minutesByDay);
+  const budget = dayBudget(input, today);
+  const { goal, busy } = budget;
   const budgetMinutes = input.budgetOverride ?? budget.budgetMinutes;
   if (budgetMinutes <= 0) return { kind: "no_time", freeMinutes: budget.freeMinutes, goalMinutes: goal };
-  const limit = budgetMinutes * (1 + QUEST_CONFIG.overBudgetTolerance);
+  const limit = (opts.cap ?? budgetMinutes) * (1 + QUEST_CONFIG.overBudgetTolerance);
 
   // ---- what goes in, in priority order ----
   const gate: string[] = []; // fundamentals checked before the homework
@@ -222,8 +321,10 @@ function planCourse(input: PlanInput): PlanResult {
 
   // 2. Real homework: each task brings the prerequisites and explanation it needs.
   //    Homework due within a couple of days comes before reviews; later homework after them.
-  const assignments = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, courseId);
-  const urgentUntil = addDays(today, QUEST_CONFIG.urgentWithinDays);
+  const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
+  const assignments = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, courseId, QUEST_CONFIG.slackCheckDays).filter(
+    (a) => urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead,
+  );
   const addHomework = (list: Assignment[], urgent: boolean) => {
     for (const a of list) {
       for (const task of openTasks(a, input.doneTaskIds)) {
@@ -258,7 +359,7 @@ function planCourse(input: PlanInput): PlanResult {
     }
     for (const t of tasks) planned.add(t.task.skillId);
   };
-  addHomework(assignments.filter((a) => a.dueAt.slice(0, 10) <= urgentUntil), true);
+  addHomework(assignments.filter((a) => urgent.has(a.id)), true);
 
   // 3. Reviews: skills still being learned, lapsed, or due on the review ladder.
   //    Before an exam only its skills; the rest wait until after it.
@@ -276,7 +377,7 @@ function planCourse(input: PlanInput): PlanResult {
   }
 
   // Explain it: the first skill coming back is explained in the student's own words before it's solved.
-  if (reviewIds.length) tryAdd(() => (explainId = reviewIds[0]), () => (explainId = null));
+  if (reviewIds.length && !opts.side) tryAdd(() => (explainId = reviewIds[0]), () => (explainId = null));
 
   // 4. Skills the student hasn't started, those on the nearest exam first.
   const examRank = (s: Skill) => {
@@ -304,13 +405,10 @@ function planCourse(input: PlanInput): PlanResult {
   // An exam's own skills (and what they build on) aren't new material: they come before later homework, as many as fit.
   addNew(skills.filter((s) => examSkills.has(s.id)), Infinity);
 
-  addHomework(
-    assignments.filter((a) => a.dueAt.slice(0, 10) > urgentUntil),
-    empty(),
-  );
+  if (!opts.core) addHomework(assignments.filter((a) => !urgent.has(a.id)), empty());
 
   // 5. Nothing due at all: start the next new skills. Before an exam only if the student asked for that.
-  if (tasks.length === 0) {
+  if (tasks.length === 0 && !opts.side && !opts.core) {
     addNew(
       courseSkills.filter((s) => required(s) && !examSkills.has(s.id)),
       examSkills.size ? QUEST_CONFIG.newBeforeExams : QUEST_CONFIG.maxNewSkills,
@@ -408,7 +506,9 @@ function planCourse(input: PlanInput): PlanResult {
   }
 
   const notes: string[] = [];
-  if (input.budgetOverride !== undefined) {
+  if (opts.side) {
+    // A side block's notes are only about its own sheets (below).
+  } else if (input.budgetOverride !== undefined) {
     notes.push(`You asked for a quest today, so it's about ${budgetMinutes} min.`);
   } else {
     notes.push(

@@ -251,19 +251,24 @@ export type PartWriter = {
 
 export function claudeWriter(semester: Semester, quest: Quest, knownSkillIds: string[], ask: Ask, signal?: AbortSignal, feel: string[] = []): PartWriter {
   applyQuestSettings(semester.questSettings);
-  const ctx = context(semester, quest, knownSkillIds, feel);
+  const base = context(semester, quest, knownSkillIds, feel);
+  // On a mixed day a part from another course is written for that course (name, teaching language).
+  const of = (part: { courseId?: string }): Ctx => {
+    const c = part.courseId && semester.courses.find((x) => x.id === part.courseId);
+    return c ? { ...base, course: c } : base;
+  };
   const t = QUEST_CONFIG.tiers;
   return {
     async learn(q, part) {
-      const s = await askSections(ask, learnTurns(q, part, ctx), ["TITLE", "BODY"], `the explanation "${part.title}"`, t.learn, signal);
+      const s = await askSections(ask, learnTurns(q, part, base), ["TITLE", "BODY"], `the explanation "${part.title}"`, t.learn, signal);
       return { title: s.get("TITLE")!.replace(/^#+\s*/, ""), body: s.get("BODY")! };
     },
     async lesson(q, part) {
       const pid = part.problems[0].id.toUpperCase();
       const s = await askSections(
         ask,
-        lessonTurns(q, part, ctx),
-        ["TITLE", "EXPLANATION", "WORKED EXAMPLE", "KEY RULE", `${pid} PROMPT`, `${pid} ANSWER`, ...(ctx.anki ? ["CARDS"] : [])],
+        lessonTurns(q, part, of(part)),
+        ["TITLE", "EXPLANATION", "WORKED EXAMPLE", "KEY RULE", `${pid} PROMPT`, `${pid} ANSWER`, ...(base.anki ? ["CARDS"] : [])],
         `the lesson "${part.title}"`,
         t.lesson,
         signal,
@@ -279,7 +284,7 @@ export function claudeWriter(semester: Semester, quest: Quest, knownSkillIds: st
     },
     async practice(_q, part) {
       const keys = part.problems.flatMap((p) => [`${p.id.toUpperCase()} PROMPT`, `${p.id.toUpperCase()} ANSWER`]);
-      const s = await askSections(ask, practiceTurns(part, ctx), keys, "the practice problems", t.practice, signal);
+      const s = await askSections(ask, practiceTurns(part, of(part)), keys, "the practice problems", t.practice, signal);
       return part.problems.map((p) => ({ id: p.id, prompt: s.get(`${p.id.toUpperCase()} PROMPT`)!, answerKey: s.get(`${p.id.toUpperCase()} ANSWER`)! }));
     },
     async assignment(_q, part) {
@@ -288,7 +293,7 @@ export function claudeWriter(semester: Semester, quest: Quest, knownSkillIds: st
         const id = p.id.toUpperCase();
         return [`${id} ANSWER`, ...Array.from({ length: n }, (_, i) => `${id} HINT ${i + 1}`), `${id} SIMILAR`];
       });
-      const s = await askSections(ask, assignmentTurns(part, ctx), keys, "the homework hints", t.assignment, signal);
+      const s = await askSections(ask, assignmentTurns(part, of(part)), keys, "the homework hints", t.assignment, signal);
       return part.problems.map((p) => {
         const id = p.id.toUpperCase();
         return {

@@ -79,14 +79,17 @@ export function addAnki(quest: Quest, records: QuestRecord[], semester: Semester
 /** Anki's text import: one deck per topic, every card of the topics this quest touches. */
 export function ankiDeck(quest: Quest, records: QuestRecord[], semester: Semester): { text: string; count: number } | null {
   const all = decks([...records.map((r) => r.quest).filter((q) => q.id !== quest.id), quest]);
-  const course = semester.courses.find((c) => c.id === quest.courseId);
-  const topicOf = (skillId: string) => semester.skills.find((s) => s.id === skillId)?.topicId;
+  const skill = (id: string) => semester.skills.find((s) => s.id === id);
+  const topicOf = (skillId: string) => skill(skillId)?.topicId;
   const topics = new Set(quest.parts.flatMap((p) => (p.kind === "learn" ? p.skillIds : p.problems.map((x) => x.skillId))).filter((id) => all.has(id)).map(topicOf));
   const rows = new Map<string, string>();
   for (const [skillId, cards] of all) {
     if (!topics.has(topicOf(skillId))) continue;
-    const deck = `StudyDesk::${flat(course?.name ?? quest.courseId)}::${flat(course?.topics.find((t) => t.id === topicOf(skillId))?.name ?? "Cards")}`;
-    for (const c of cards) rows.set(`sd-${quest.courseId}-${subId(key(c))}`, `${deck}\t${flat(c.front)}\t${flat(c.back)}`);
+    // Each card goes to its own course's deck (a mixed day has cards from several courses).
+    const cid = skill(skillId)?.courseId ?? quest.courseId;
+    const course = semester.courses.find((c) => c.id === cid);
+    const deck = `StudyDesk::${flat(course?.name ?? cid)}::${flat(course?.topics.find((t) => t.id === topicOf(skillId))?.name ?? "Cards")}`;
+    for (const c of cards) rows.set(`sd-${cid}-${subId(key(c))}`, `${deck}\t${flat(c.front)}\t${flat(c.back)}`);
   }
   if (!rows.size) return null;
   const head = ["#separator:tab", "#html:false", "#notetype:Basic", "#guid column:1", "#deck column:2"];

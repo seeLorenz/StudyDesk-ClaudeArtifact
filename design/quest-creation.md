@@ -100,7 +100,6 @@ These will be settled once quests run in practice.
 - **Shape:** are four parts and about 55 minutes right for one sitting?
 - **The gate:** should a wrong fundamental stop the quest for a fix-it (current default), or carry on and just flag it?
 - **Learn parts:** should each end with a one-minute check question?
-- **One course per quest:** one quest per course per day, or one mixed quest across courses?
 - **Hints:** are 3 hints and then a solved similar problem the right amount of help?
 
 ## First version (built)
@@ -109,7 +108,7 @@ The quest module is in `src/quests/` and the quest page is reachable from **Toda
 
 **How a quest is made**
 
-1. **Code plans it** (`plan.ts`). **Which course:** homework due within 2 days wins if it's due before the nearest exam; otherwise an exam or quiz in the next 7 days, and with two of them the one with the most open skills (not known yet, or due for their check) per day left, so both get days; otherwise the earliest homework. If that course has nothing to plan, the course with the next deadline or exam gets the day instead (not when the student picked the course or set a focus). An exam without a skill list covers every skill of its course the target grade needs. Homework without tasks (a deadline whose sheet StudyDesk doesn't have yet, often found in the calendar) counts as open homework until it's due, so it can win the day; the quest then works on that course without the sheet, the reason names the deadline, and a note asks the student to drop the sheet into Organize. Today's budget comes from the timing rules in the grading spec (study goal minus lectures, then 80% of that or 1.2 × recent pace, half of it for a new student). Then it fills the budget in this order:
+1. **Code plans it** (`plan.ts`). **Which course** gets the main block (other courses join it, see "Mixed days" below): homework that can't wait (due within 2 days, or flagged by the slack check) wins if it's due before the nearest exam; otherwise an exam or quiz in the next 7 days, and with two of them the one with the most open skills (not known yet, or due for their check) per day left, so both get days; otherwise the earliest homework. If that course has nothing to plan, the course with the next deadline or exam gets the day instead (not when the student picked the course or set a focus). An exam without a skill list covers every skill of its course the target grade needs. Homework without tasks (a deadline whose sheet StudyDesk doesn't have yet, often found in the calendar) counts as open homework until it's due, so it can win the day; the quest then works on that course without the sheet, the reason names the deadline, and a note asks the student to drop the sheet into Organize. Today's budget comes from the timing rules in the grading spec (study goal minus lectures, then 80% of that or 1.2 × recent pace, half of it for a new student). Then it fills the budget in this order:
    1. gaps the tutor logged in Ask (open until the student solves that skill again, even one mastered before), then fundamentals a recent grading named as the cause of a mistake,
    2. homework due within 2 days, task by task; each task brings the fundamentals it needs (a gate), the concepts it builds on, and an explanation of its own skill if the student hasn't learned it yet,
    3. skills coming back today (still learning, lapsed, or due on the review ladder) as a short warm-up,
@@ -134,7 +133,7 @@ Because grading now happens once, the gate no longer stops the quest mid-way. A 
 | Shape and length | Whatever fits the budget; for the sample's first day that's learn, practice (gate), learn, homework at about 59 min |
 | The gate | With one grading run per quest, a missed fundamental goes first in the next day's quest instead of pausing today's (the fix-it code is kept for the grading window) |
 | Check question after learn parts | Each lesson ends with "In one line: what's the key rule?"; the student writes it, then compares with Claude's one-liner (not graded) |
-| One course per quest | One quest per day, for the course with the most urgent homework |
+| One course per quest | One quest per day, 2 or 3 courses in it: see "Mixed days" (2026-12-02) |
 | Hints | 3 hints, then a solved similar problem (no streak credit for that problem) |
 | Reviews | Placed first as a warm-up, after urgent homework in priority |
 | Learn part time | 6 min plus 3 per skill, not scaled by the student's speed |
@@ -216,6 +215,25 @@ Explaining a topic simply, as if teaching it, shows the gaps at once (the Feynma
 - **Graded like other answers.** The writer's answer key is the list of points a full explanation covers. The grading agent says "solved" when the core idea and why it works are right, even if informal, and "not understood" only for a wrong or missing core idea. Its feedback lists each gap or vague spot as a short point.
 - **What it counts for** (`part: "explain"` attempts, [grading-and-mastery.md](grading-and-mastery.md)): a good explanation earns solve points but no streak credit, because explaining isn't solving. A gap counts as a miss, like a wrong answer, and goes into the mistake review, so only a fresh problem solved without help clears it. Its time is kept out of the skill's time estimates.
 - *Rejected:* a new part kind with its own screen. It's a practice part with `explain: true`, so the answer box, hand-in and grading stay the same. Also rejected: an explanation after a brand-new lesson. Lessons already ask for the key rule in the student's own words, and explaining a skill from memory days later is retrieval practice.
+
+## Mixed days (agreed 2026-12-01, built 2026-12-02)
+
+One quest a day still, but it covers 2 or 3 courses (`QUEST_CONFIG.maxCoursesPerDay`). Learning sticks better when practice is spread out and mixed, and a single-course day left other courses' reviews and deadlines waiting.
+
+- **The main block** is the course picked as above (nearest deadline or exam). Its work that can't wait comes first: gaps, urgent homework, its reviews, exam skills.
+- **Then other courses**, in deadline order: their homework, each sheet focused (tasks of one sheet together, earliest deadline first, never a little of everything), then a short spaced review of skills coming back by the mastery schedule, at most a quarter of the day (`mixedReviewShare`). A course gets a block only if at least 8 minutes are left (`minBlockMinutes`).
+- **Then the main course's later homework and brand-new skills** fill what's left. New skills are taught focused in the main block; once learned they come back mixed into other days' reviews.
+- **Exam week** of the main course stays on that exam: no other reviews, only another course's homework that can't wait.
+- **A course the student picked, or a focus**, keeps the whole day to that course, as before.
+- Other courses' parts are titled "<course>: …" and carry their `courseId`, so each is written for its own course (name, teaching language), and Anki cards go to their own course's deck. The quest header, the calendar entry and the mistake review name every course ("Calculus + Physics").
+
+**Slack check** (`urgentHomework`). Homework normally waits its turn behind earlier deadlines. Code adds up, sheet by sheet in deadline order, the expected minutes of the open tasks, and compares it with the study time of the days before each deadline (the daily budget, from the study goal, timetable and pace), up to 4 weeks ahead. A sheet whose total no longer fits is urgent today, like one due within 2 days: it can win the main block, gets at least one task even over budget, and gets its block on a mixed day even in another course's exam week. It replaces the fixed "due within 2 days" rule, which let an exam crowd out a big sheet due in 4 days. Task times only; lessons the sheet needs aren't counted, so the check errs on the late side.
+
+- *Rejected:* spreading every open sheet pro rata over the days left (Lorenz, 2026-12-01: focus beats spreading); separate quests per course (more to open and hand in, and grading, the overview and calendar entries all assume one quest a day); a mixed day as a fixed split (e.g. 60/40), which wastes time on a course with nothing due.
+
+## Missing sheets (2026-12-02)
+
+When a deadline has no sheet yet, To do asks for it. Once the student drops it in Organize and the reading job finishes, the job notes which waiting deadlines now have tasks (matched by id or due time, since the re-read may rename it). If that could change today, StudyDesk plans today again right away and says so in the chat: when today has no quest yet, or when today's quest isn't started and the new sheet can't wait (slack check). A started quest is never rewritten; otherwise the nightly run plans the sheet as usual. Planning uses the normal priorities, so a sheet due in three months never jumps ahead of tomorrow's deadline just because it arrived now. The To do item goes away by itself, since the deadline has tasks.
 
 ## Notes for other modules
 

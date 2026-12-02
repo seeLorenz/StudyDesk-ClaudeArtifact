@@ -151,6 +151,8 @@ export type ProblemPart = {
   /** If a problem here isn't understood, later problem parts wait for a fix-it. */
   gate: boolean;
   assignmentId?: string;
+  /** Mixed days: set on a part from another course than the quest's main one, so it's written for that course. */
+  courseId?: string;
   /** For grading: real homework not yet handed in shows only the first wrong step. */
   handedInToSchool?: boolean;
   problems: QuestProblem[];
