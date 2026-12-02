@@ -4,9 +4,11 @@ Some ideas click only when you see them move: a secant turning into a tangent as
 
 ## What the student sees
 
-The graph sits right where the argument needs it. On wide screens it is a compact figure beside the paragraph it explains, with the text flowing next to it like a figure in a textbook; on phones it sits full width under that paragraph. Under it are sliders for the quantities the idea depends on (such as $h$). Dragging a slider redraws the graph at once. A **Play** button glides the slider for them, so "what happens as $h$ gets smaller" plays out as an animation. Live readouts under the graph show numbers that change with the slider, such as the secant's slope closing in on 2.
+The graph sits right after the paragraph whose step it illustrates, inside the explanation, never as an extra at the end. On wide screens it is a compact figure beside the paragraph it explains, with the text flowing next to it like a figure in a textbook; on phones it sits full width under that paragraph. Under it are sliders for the quantities the idea depends on (such as $h$). Dragging a slider redraws the graph at once. A **Play** button glides the slider for them, so "what happens as $h$ gets smaller" plays out as an animation. Live readouts under the graph show numbers that change with the slider, such as the secant's slope closing in on 2.
 
-Graphs show only where a picture helps, at most one or two per text. A vocabulary lesson never gets one.
+Graphs are a rare tool, not a habit (Lorenz, 2026-12-02): most answers have none. Claude adds one only when a picture shows what words, a formula and a small table can't (behaviour near a limit or asymptote, how an error grows, where something breaks, how a parameter reshapes a curve), never just to confirm a result it already computed, and at most one per text. Side notes get one only when the student asks for a picture, since a note is meant to be a few sentences.
+
+The graph illustrates, the text explains: the text makes its point on its own and never talks about the graph ("The graph shows…"). Curve and line names sit in a small legend under the graph; only points are labelled inside it. Labels placed inside the plot used to collide with each other and with the curves and got cut off at the edge.
 
 ### Why beside the text, and not behind a click or in a side column
 
@@ -17,7 +19,7 @@ Clicking a formula already means "ask about this" (select-to-reply works everywh
 Claude writes a `graph` code block holding a short JSON description, not code. The page draws it.
 
 ```graph
-{"x": [-1, 3], "y": [-1, 9],
+{"x": [-1, 3],
  "sliders": [{"name": "h", "min": 0.01, "max": 2, "value": 2}],
  "draw": [
    {"fn": "x^2", "label": "f(x) = x²"},
@@ -26,7 +28,8 @@ Claude writes a `graph` code block holding a short JSON description, not code. T
  "show": [{"label": "slope", "value": "((1+h)^2 - 1)/h"}]}
 ```
 
-- `x`, `y`: the visible window.
+- `x`: the visible x-range. Claude picks it so the behaviour the text talks about fills the window.
+- `y` (optional, usually left out): the page fits the y-range to what's drawn, at each slider's start and both ends so Play never runs off it. Spikes near an asymptote don't stretch it, and the x-axis is pulled in when it's close anyway. Claude can't evaluate its functions, so its own y-ranges were often mostly empty; it gives `y` only to show one specific region.
 - `sliders`: name, range and starting value. Play glides from the starting value to the far end of the range, so Claude picks the direction with the starting value.
 - `draw`: `fn` (a curve in x, optionally limited by `domain`), `point` (optionally `hollow` for an excluded point), `line` (through two points, infinite), `segment` (between two points). Each can have a `label` and be `dashed`.
 - `show`: readouts, a label and a value.
