@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-04-missing-sheet-blocks",
+  "branch": "claude/nightly-2026-12-04-missing-sheet-blocks",
+  "notes": "Mixed days: a deadline without its sheet doesn't hold back other courses' sheets",
+  "dataVersion": 1,
+  "builtAt": "2026-12-03T23:50:54.177Z",
+  "commit": "b9adc24a685ab03e8932b1f57418e17d63996525"
+}
