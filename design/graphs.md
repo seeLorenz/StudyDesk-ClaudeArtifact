@@ -6,7 +6,20 @@ Some ideas click only when you see them move: a secant turning into a tangent as
 
 The graph sits right after the paragraph whose step it illustrates, inside the explanation, never as an extra at the end. On wide screens it is a compact figure beside the paragraph it explains, with the text flowing next to it like a figure in a textbook; on phones it sits full width under that paragraph. Under it are sliders for the quantities the idea depends on (such as $h$). Dragging a slider redraws the graph at once. A **Play** button glides the slider for them, so "what happens as $h$ gets smaller" plays out as an animation. Live readouts under the graph show numbers that change with the slider, such as the secant's slope closing in on 2.
 
-Graphs are a rare tool, not a habit (Lorenz, 2026-12-02): most answers have none. Claude adds one only when a picture shows what words, a formula and a small table can't (behaviour near a limit or asymptote, how an error grows, where something breaks, how a parameter reshapes a curve), never just to confirm a result it already computed, and at most one per text. Side notes get one only when the student asks for a picture, since a note is meant to be a few sentences.
+### When Claude adds a graph
+
+Graphs are not rare and not a habit: the content decides (Lorenz, 2026-12-03). For each step it writes, Claude asks one question: **does the student have to picture a shape or a change to get this?** That covers how a curve behaves, where it breaks or turns, what happens as something shrinks or grows, how a parameter or an approximation changes a curve, and a slope or an area as the meaning of a formula. If yes, and the drawer can show it, the graph goes right after that step. Every idea that passes gets one, so an analysis lesson may have several and a proof or vocabulary lesson none. A definition, an algebra step, a step in a proof's logic, or a result just computed never gets one.
+
+- **New vs. known skill.** Lessons for a new skill follow the question fully. Practice problems, hints, worked solutions and reviews of a skill the student already learned skip graphs, because a picture they've absorbed only adds reading (expertise reversal). The exception is a mistake about the picture itself, such as a wrong slope sign or a misjudged limit: its fix gets one.
+- **Side notes** get one small graph when the question is about a shape or change claim ("why isn't it differentiable here?"), not only when the student asks for a picture.
+- **The student's own ask wins**: "show me" adds one, "fewer pictures" drops them.
+
+#### Why this way
+
+- **In the prompt, not code.** Whether a picture helps depends on the concept and the student, which is Claude's job. A separate "graph or not?" call was rejected: it costs a page call and decides nothing the writer can't.
+- **No per-student "likes graphs" profile.** Matching explanations to a "visual learner" type isn't backed by research, and slider or Play use is a weak signal (a still look can be enough). The concept decides, with explicit asks on top.
+- **No quota.** The earlier "at most one per answer" made graphs rare even where several ideas needed one; the per-step question replaces it. Cost isn't a reason to ration: a graph is a few hundred tokens inside a call that happens anyway.
+- **The real limit is the drawer.** It draws only curves in $x$, so statistics, physics and geometry stay nearly graph-free however good the rule is (see Later).
 
 The graph illustrates, the text explains: the text makes its point on its own and never talks about the graph ("The graph shows…"). Curve and line names sit in a small legend under the graph; only points are labelled inside it. Labels placed inside the plot used to collide with each other and with the curves and got cut off at the edge.
 
@@ -57,5 +70,5 @@ A graph is not text: select-to-reply ignores it, so note anchors never shift whe
 ## Later, not in this version
 
 - Asking about a graph directly (click it to open a side note about what it shows).
-- Charts of data (bars, histograms) for statistics or economics, and 3D or parametric curves.
+- Vectors and parametric curves, then charts of data (bars, histograms) for statistics or economics, so courses beyond analysis get graphs too. 3D later still.
 - Claude repairing a graph that can't be drawn, the way broken formulas are repaired.
