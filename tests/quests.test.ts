@@ -4,6 +4,7 @@ import { parseCards, parseSections, writeQuest, QuestIncomplete, claudeWriter, t
 import { handIn, lockedParts, gateFailed, emptyProgress, isFinished, ungraded, allHandedIn, dismissParts } from "../src/quests/handin";
 import { sampleSemester, sampleWriter, sampleGradingAsk, SAMPLE_SKILLS } from "../src/quests/seed";
 import { addDays } from "../src/mastery/days";
+import { expectedMinutes, slownessFactor } from "../src/mastery/timing";
 import type { Attempt } from "../src/mastery/types";
 import type { ProblemPart, Quest } from "../src/quests/types";
 import { addAnki, ankiDeck, deckSizes } from "../src/quests/anki";
@@ -218,6 +219,56 @@ describe("mixed days", () => {
     const crowded = { ...withLin(5, 12, sem.studyGoal.map(() => 40)), keyDates: [{ courseId: "calc", date: addDays(TUE, 3), kind: "exam" as const, title: "Quiz 1", skillIds: [] }] };
     const done = new Set(sem.assignments.flatMap((a) => a.tasks.map((t) => t.id)));
     expect(linParts(plan({ semester: crowded, doneTaskIds: done, budgetOverride: 60 })).some((p) => p.kind === "assignment")).toBe(true);
+  });
+
+  // Review 2026-12-03: earliest deadline first must hold when the slack check pulls work in.
+  const sheets = (aDue: number, aTasks: number, bDue: number, bTasks: number, goal = 60) => ({
+    ...withLin(null, 1, sem.studyGoal.map(() => goal)),
+    assignments: [
+      { id: "A", courseId: "calc", title: "A", dueAt: `${addDays(TUE, aDue)}T10:00`, tasks: Array.from({ length: aTasks }, (_, i) => ({ ...sem.assignments[0].tasks[0], id: `A-${i}`, label: `${i + 1}` })) },
+      { id: "B", courseId: "lin", title: "B", dueAt: `${addDays(TUE, bDue)}T10:00`, tasks: Array.from({ length: bTasks }, (_, i) => task(i + 1)) },
+    ],
+  });
+  const firstFlag = (s: ReturnType<typeof sheets>, id: string) => {
+    for (let d = 0; d < 30; d++) if (urgentHomework({ ...base, semester: s, today: addDays(TUE, d), nowLocal: `${addDays(TUE, d)}T08:00` }).has(id)) return d;
+    return -1;
+  };
+
+  it("slack check: when a later sheet would be late, the earlier sheets before it can't wait either", () => {
+    // Find a B big enough to be pulled in while A alone fits.
+    let n = 1;
+    while (n < 200 && !urgentHomework({ ...base, semester: sheets(5, 3, 6, n) }).has("B")) n++;
+    const u = urgentHomework({ ...base, semester: sheets(5, 3, 6, n) });
+    expect(u.has("B")).toBe(true);
+    expect(u.has("A")).toBe(true); // A is due first, so it's worked first
+  });
+
+  it("slack check: a sheet is flagged while starting today still finishes it, not once it's already late", () => {
+    // One sheet, nothing else. The day it's first flagged, the study days left before it's due must still hold its work:
+    // a flag that comes only when it can't be finished any more is too late.
+    const one = (n: number) => ({ ...sheets(20, 0, 20, n), assignments: sheets(20, 0, 20, n).assignments.filter((a) => a.id === "B") });
+    const perDay = (d: number) => {
+      const r = planQuest({ ...base, semester: { ...one(1), assignments: [] }, today: addDays(TUE, d), nowLocal: `${addDays(TUE, d)}T08:00` });
+      return r.kind === "quest" ? r.quest.budgetMinutes : 0;
+    };
+    const perTask = expectedMinutes(linSkill, [], slownessFactor(one(1).skills, []));
+    for (const n of [20, 40, 60]) {
+      const d = firstFlag(one(n), "B");
+      expect(d).toBeGreaterThanOrEqual(0);
+      let left = 0;
+      for (let k = d; k < 20; k++) left += perDay(k);
+      expect(n * perTask).toBeLessThanOrEqual(left);
+    }
+  });
+
+  it("another course's later sheet doesn't take time from the main course's earlier sheet", () => {
+    // Main: calc (Sheet 4 due tomorrow). Calc's next sheet is due in 5 days, Linear algebra's in 6.
+    const s = { ...withLin(6, 4), assignments: [sem.assignments[0], { ...sem.assignments[1], dueAt: `${addDays(TUE, 5)}T11:00` }, ...withLin(6, 4).assignments.filter((a) => a.id === "la")] };
+    for (const budget of [60, 90, 120, 150]) {
+      const q = plan({ semester: s, budgetOverride: budget });
+      const has = (id: string) => q.parts.some((p) => p.kind === "assignment" && p.assignmentId === id);
+      if (has("la")) expect(has(sem.assignments[1].id)).toBe(true);
+    }
   });
 });
 

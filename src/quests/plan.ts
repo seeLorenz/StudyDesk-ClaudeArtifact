@@ -135,16 +135,18 @@ function dayBudget(input: PlanInput, day: Day) {
  * Homework that needs work today. Homework is done one sheet at a time, earliest deadline first, so a
  * later sheet normally waits its turn. It can't wait when it's due within a couple of days, or when
  * the slack check says waiting would make it late: the expected time of its open tasks plus every
- * earlier sheet's is more than the study time of the days before it's due.
+ * earlier sheet's is more than the study time from tomorrow to the day before it's due. Then the
+ * earlier sheets can't wait either, since they come first.
  */
 export function urgentHomework(input: PlanInput): Set<string> {
   const { semester, today, attempts } = input;
   const byId = new Map(semester.skills.map((s) => [s.id, s]));
   const slowness = slownessFactor(semester.skills, attempts);
   const out = new Set<string>();
+  const earlier: string[] = [];
   let need = 0;
   let free = 0;
-  let day = today;
+  let day = addDays(today, 1);
   for (const a of upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, undefined, QUEST_CONFIG.slackCheckDays)) {
     const due = a.dueAt.slice(0, 10);
     for (; day < due; day = addDays(day, 1)) free += dayBudget(input, day).budgetMinutes;
@@ -152,7 +154,9 @@ export function urgentHomework(input: PlanInput): Set<string> {
       const sk = byId.get(t.skillId);
       if (sk) need += expectedMinutes(sk, attempts, slowness);
     }
-    if (due <= addDays(today, QUEST_CONFIG.urgentWithinDays) || need > free) out.add(a.id);
+    earlier.push(a.id);
+    if (need > free) earlier.forEach((id) => out.add(id));
+    else if (due <= addDays(today, QUEST_CONFIG.urgentWithinDays)) out.add(a.id);
   }
   return out;
 }
@@ -193,15 +197,18 @@ function mix(input: PlanInput, full: Quest): Quest {
   const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
   const homework = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, undefined, QUEST_CONFIG.slackCheckDays).filter((a) => urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead);
   const due = (id: string) => homework.find((a) => a.courseId === id)?.dueAt ?? "~";
+  // Earliest deadline first: another course's sheet that can wait, due after the main course's next one, waits for it.
+  const mainNext = homework.find((a) => a.courseId === mainId && !urgent.has(a.id))?.dueAt ?? "~";
+  const sideInput = { ...input, semester: { ...semester, assignments: semester.assignments.filter((a) => a.courseId === mainId || urgent.has(a.id) || a.dueAt < mainNext) } };
   const sides: Quest[] = [];
   for (const c of semester.courses.filter((x) => x.id !== mainId).sort((a, b) => due(a.id).localeCompare(due(b.id)))) {
     if (sides.length >= QUEST_CONFIG.maxCoursesPerDay - 1) break;
-    const hw = homework.filter((a) => a.courseId === c.id);
+    const hw = homework.filter((a) => a.courseId === c.id && (urgent.has(a.id) || a.dueAt < mainNext));
     // Homework that can't wait always gets its block (its first task even over budget).
     const pressing = hw.some((a) => urgent.has(a.id));
     if (!pressing && (examWeek || free < QUEST_CONFIG.minBlockMinutes)) continue;
     const cap = Math.max(0, hw.length ? free : Math.min(free, full.budgetMinutes * QUEST_CONFIG.mixedReviewShare));
-    const r = planCourse({ ...input, courseId: c.id }, { side: true, cap });
+    const r = planCourse({ ...sideInput, courseId: c.id }, { side: true, cap });
 
     if (r.kind !== "quest") continue;
     sides.push(r.quest);
