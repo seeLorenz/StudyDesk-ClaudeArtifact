@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyWant, busyLines, calendarTaskSetup, calendarWant, parseTimes, pickTimes, planStep, studyEntries, type CalendarWritten } from "../src/quests/times";
+import { actionEntryPlan, applyWant, busyLines, calendarTaskSetup, calendarWant, parseTimes, pickTimes, planStep, studyEntries, type CalendarWritten } from "../src/quests/times";
 import { aheadIsStale } from "../src/platform/calendar";
 import type { QuestRecord } from "../src/quests/types";
 import { toEvents } from "../src/platform/calendar";
@@ -162,5 +162,16 @@ describe("the calendar task notice", () => {
     const again = calendarTaskNotice({ ...base, taskSeenAt: ran("2026-11-20"), sent: [{ key: "calendar-task" } as never] })!;
     expect(again.key).toBe("calendar-task:2026-11-20");
     expect(again.text).toContain("hasn't run since 2026-11-20");
+  });
+});
+
+describe("calendar entries for To do actions", () => {
+  const act = (id: string, date: string | null, time: string | null = null) => ({ id, courseId: null, title: `Do ${id}`, date, time, note: "", addedAt: 0 });
+  it("creates each dated action ahead once, all-day without a time, and drops entries of undone actions", () => {
+    const { create, remove } = actionEntryPlan([act("a", "2026-12-01"), act("b", "2026-12-02", "23:50"), act("c", null), act("d", "2026-11-01"), act("e", "2026-12-03")], { e: "ev-e", gone: "ev-x" }, "2026-12-01", "Europe/Vienna", null);
+    expect(create.map((c) => c.id)).toEqual(["a", "b"]);
+    expect(create[0].entry).toMatchObject({ day: "2026-12-01", allDay: true, title: "Do a", description: "[StudyDesk]" });
+    expect(create[1].entry).toMatchObject({ start: "23:50", end: "23:59", allDay: false });
+    expect(remove).toEqual(["gone"]);
   });
 });

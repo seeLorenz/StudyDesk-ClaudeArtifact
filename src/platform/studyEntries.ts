@@ -9,7 +9,7 @@ import { openOrchestratorStore } from "./orchestratorStore";
 import type { QuestStore } from "./questStore";
 import { studentTimeZone } from "./schedule";
 import { questCourseNames } from "../quests/plan";
-import { applyWant, busyLines, calendarWant, pickTimes, planStep, studyEntries } from "../quests/times";
+import { actionEntryPlan, applyWant, busyLines, calendarWant, pickTimes, planStep, studyEntries } from "../quests/times";
 import type { Day } from "../mastery/types";
 
 const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -38,4 +38,22 @@ export async function syncStudyEntries(qs: QuestStore, today: Day): Promise<void
   if (plan !== want) await qs.saveWant(plan!);
   const next = await applyWant(plan, written, today, { create: createEntry, remove: deleteEntries });
   if (next) await qs.saveWritten(next);
+}
+
+/** Puts the student's dated To do actions into the calendar once each; removes entries of actions that were undone. */
+export async function syncActionEntries(qs: QuestStore, today: Day): Promise<void> {
+  const [written, draft, profile] = await Promise.all([qs.loadActionEntries(), openOnboardingStore().then((o) => o.loadDraft()), openOnboardingStore().then((o) => o.loadProfile())]);
+  const { create, remove } = actionEntryPlan(draft?.actions ?? [], written, today, studentTimeZone(), profile?.handoff?.artifactUrl ?? null);
+  if (!create.length && !remove.length) return;
+  const next = { ...written };
+  try {
+    if (remove.length) {
+      await deleteEntries(remove.map((id) => written[id]).filter(Boolean));
+      for (const id of remove) delete next[id];
+    }
+    for (const c of create) next[c.id] = await createEntry(c.entry);
+  } finally {
+    // Saved even after a failure, so an entry already created is never created twice.
+    await qs.saveActionEntries(next);
+  }
 }

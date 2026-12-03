@@ -10,7 +10,7 @@ import { openQuestStore } from "./platform/questStore";
 import { openRoutineStore } from "./platform/routineStore";
 import { aheadIsStale, readCalendarAhead } from "./platform/calendar";
 import { QUEST_CHANGED } from "./quests/times";
-import { syncStudyEntries } from "./platform/studyEntries";
+import { syncActionEntries, syncStudyEntries } from "./platform/studyEntries";
 import { OrchestratorPanel, type OrchStatus } from "./orchestrator/OrchestratorPanel";
 import { publish, subscribe } from "./platform/deskBus";
 import type { Semester } from "./quests/types";
@@ -220,7 +220,7 @@ export function App() {
       syncing = true;
       try {
         const qs = await openQuestStore();
-        if (qs.mode === "cloud") await syncStudyEntries(qs, toDay());
+        if (qs.mode === "cloud") await Promise.all([syncStudyEntries(qs, toDay()), syncActionEntries(qs, toDay())]);
       } catch {
         /* not allowed or not reachable right now: tried again later */
       } finally {

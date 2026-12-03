@@ -12,6 +12,7 @@
 import { ENTRY_MARK, type StudyEntry } from "../platform/calendar";
 import type { Turn } from "../platform/claude";
 import type { Day } from "../mastery/types";
+import type { StudentAction } from "../onboarding/types";
 import { partMinutes } from "./config";
 import { allHandedIn } from "./handin";
 import type { Quest, QuestRecord, TimetableEntry } from "./types";
@@ -191,4 +192,24 @@ export function calendarTaskSetup(url: string, timeZone: string, nightlyTime: st
 ${inner}
 
 When it's created, fire it once to test it and tell me whether it worked.`;
+}
+
+/**
+ * Calendar entries for the student's dated To do actions (add_action), written by the page:
+ * ones still ahead without an entry are created (all-day unless the action has a time), and
+ * entries whose action is gone (its change was undone) are deleted. Pure, tested.
+ */
+export function actionEntryPlan(actions: StudentAction[], written: Record<string, string>, today: Day, timeZone: string, url: string | null) {
+  const ids = new Set(actions.map((a) => a.id));
+  const plus15 = (t: string) => {
+    const m = Math.min(23 * 60 + 59, Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + 15);
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  };
+  const create = actions
+    .filter((a) => a.date && a.date >= today && !written[a.id])
+    .map((a) => ({
+      id: a.id,
+      entry: { day: a.date!, start: a.time ?? "00:00", end: a.time ? plus15(a.time) : "00:00", allDay: !a.time, title: a.title, description: `${ENTRY_MARK} ${a.note}${url ? `\nOpen StudyDesk: ${url}` : ""}`.trim(), timeZone } satisfies StudyEntry,
+    }));
+  return { create, remove: Object.keys(written).filter((id) => !ids.has(id)) };
 }

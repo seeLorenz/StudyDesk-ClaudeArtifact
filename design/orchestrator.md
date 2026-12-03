@@ -162,7 +162,7 @@ This stays small. Anything detailed is fetched with a look-up tool only when the
 | `dismiss` | Dismisses parts of today's quest, or all its open parts | Part ids must be today's |
 | `redo_placement` | A new placement check; `resetStats` also deletes past attempts, mastery progress and the mistake review | Asks first whether to reset the stats; a yes/no card, only on yes |
 
-`change` takes typed operations (for example `set_target_grade`, `move_date`, `add_homework`, `set_day_off`), not free text. `add_homework` without tasks records a deadline whose sheet StudyDesk doesn't have yet ("I have a tick list due Wednesday 11:00"); To do then asks for the sheet. Claude decides what the student meant; code decides whether it's valid and saves it. When the student's message finishes an item of the setup to-do list, the same change includes `tick_todo` for it: StudyDesk ticks items off itself and never asks the student to.
+`change` takes typed operations (for example `set_target_grade`, `move_date`, `add_homework`, `set_day_off`), not free text. `add_homework` without tasks records a deadline whose sheet StudyDesk doesn't have yet ("I have a tick list due Wednesday 11:00"); To do then asks for the sheet. `add_action` records something only the student can do ("Register for the exam", with its day): it becomes a To do and, when dated, a calendar entry (design/scheduled-runs.md, "Things the student must do"). Claude decides what the student meant; code decides whether it's valid and saves it. When the student's message finishes an item of the setup to-do list, the same change includes `tick_todo` for it: StudyDesk ticks items off itself and never asks the student to.
 
 ## Records
 

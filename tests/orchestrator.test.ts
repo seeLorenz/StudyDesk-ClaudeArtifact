@@ -199,6 +199,16 @@ describe("changes", () => {
     expect(s).toMatchObject({ placementQuestId: "q1", studyGoalSource: "recommended", studyGoalDecidedAt: 5, createdAt: 1 });
     expect(s.courses.find((c) => c.id === "c1")!.teachingLanguage).toBe("English");
   });
+
+  it("adds what the student must do as a To do, once, and checks the date", () => {
+    const r = applyOps(desk(), [{ op: "add_action", course: "c1", title: "Register for the exam", date: "2026-12-01", why: "course page" }], { studentWords: "", by: "organization", now: 5 });
+    expect(r.change!.lines[0]).toBe('To do: "Register for the exam", 1 Dec');
+    const a = r.desk.draft.actions![0];
+    expect(a).toMatchObject({ courseId: "c1", date: "2026-12-01", time: null, note: "course page" });
+    expect(setupTodo(r.desk.draft, TODAY).find((i) => i.key === `act-${a.id}`)!.title).toContain("Register for the exam (2026-12-01)");
+    expect(applyOps(r.desk, [{ op: "add_action", course: "c1", title: "register for the exam" }], { studentWords: "" }).change).toBeNull();
+    expect(applyOps(desk(), [{ op: "add_action", title: "X", date: "2026-02-30" }], { studentWords: "" }).errors[0]).toContain("not a day");
+  });
 });
 
 describe("files StudyDesk isn't sure about", () => {

@@ -22,9 +22,10 @@ import type { Turn } from "../platform/claude";
 import { emptyProgress, handIn, ungraded } from "../quests/handin";
 import { addAnki, deckSizes } from "../quests/anki";
 import { readingOf } from "../quests/reading";
-import { carriedOver, doneTasks, planQuest, questCourseNames, recentBlockers, recentFeel, weekdayOf } from "../quests/plan";
+import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, weekdayOf } from "../quests/plan";
 import type { QuestRecord, Semester } from "../quests/types";
 import { claudeWriter, writeQuest } from "../quests/write";
+import { QUEST_CONFIG } from "../quests/config";
 import { busyLines, calendarWant, pickTimes, studyEntries } from "../quests/times";
 import { applyShallow, applySweep, gradingFields, mergeGrading, outboxId, outboxOrder, type GradingOutbox, type OutboxDoc, type ShallowOutbox, type SweepOutbox } from "./apply";
 import { isPending, type DeferredAsk } from "./deferred";
@@ -408,6 +409,16 @@ function sizedBy(semester: Semester, calendar: CalendarAhead | null, busy: numbe
   return `It's sized from your calendar, last read ${ago}.`;
 }
 
+/** Why there's no quest: deadlines whose sheet StudyDesk doesn't have block planning, so the student is asked for them. Pure, tested. */
+export function noQuestLine(semester: Semester, tomorrow: Day): string {
+  const until = addDays(tomorrow, QUEST_CONFIG.assignmentLookaheadDays);
+  const missing = semester.assignments.filter((a) => !a.tasks.length && a.dueAt.slice(0, 10) >= tomorrow && a.dueAt.slice(0, 10) <= until).sort((a, b) => (a.dueAt < b.dueAt ? -1 : 1));
+  if (!missing.length) return "Nothing to do tomorrow, so there's no quest.";
+  const name = (id: string) => semester.courses.find((c) => c.id === id)?.name ?? "";
+  const list = missing.map((a) => `${name(a.courseId)}: ${a.title}, due ${formatDue(a.dueAt, addDays(tomorrow, -1))}`);
+  return `No quest for tomorrow: you have due dates (${list.join("; ")}), but I don't have ${missing.length === 1 ? "that sheet" : "those sheets"} yet, so I can't plan the work. Drop ${missing.length === 1 ? "it" : "them"} into Organize (it's on your To do).`;
+}
+
 async function writeTomorrow(semester: Semester | null, calendar: CalendarAhead | null, records: QuestRecord[], mastery: MasteryData, tomorrow: Day, now: number, d: DeferredAsk, log: string[]) {
   const out = { pending: false, record: null as QuestRecord | null };
   if (!semester) {
@@ -438,7 +449,7 @@ async function writeTomorrow(semester: Semester | null, calendar: CalendarAhead 
     questId: `qst_${tomorrow}_${now.toString(36)}`,
   });
   if (res.kind !== "quest") {
-    log.push(res.kind === "no_time" ? "Tomorrow has no study time planned, so there's no quest." : "Nothing to do tomorrow, so there's no quest.");
+    log.push(res.kind === "no_time" ? "Tomorrow has no study time planned, so there's no quest." : noQuestLine(semester, tomorrow));
     return out;
   }
   const { states } = replay(mastery.skills, mastery.attempts, mastery.reviews);

@@ -115,6 +115,18 @@ export function setupTodo(draft: SemesterDraft, today: Day = toDay()): TodoItem[
       done: done.has("place"),
     },
   ];
+  // Things only the student can do (add_action): outside the daily limit, since they're usually tied to a date.
+  for (const a of draft.actions ?? []) {
+    const c = draft.courses.find((x) => x.id === a.courseId);
+    const when = a.date ? `${a.date}${a.time ? ` ${a.time}` : ""}` : "";
+    items.push({
+      key: `act-${a.id}`,
+      title: `${c ? `${label(c)}: ` : ""}${a.title}${when ? ` (${when})` : ""}`,
+      body: [a.note, when && draft.calendarImportedAt && draft.calendarLive !== false && `It's in your calendar on ${when} too.`].filter(Boolean).join("\n\n") || "Tell StudyDesk once it's done.",
+      chatPrompt: `Next on your list: ${a.title}${when ? ` (${when})` : ""}${c ? ` for ${c.name}` : ""}.${a.note ? ` ${a.note}` : ""} Tell me once it's done, or if it doesn't apply to you.`,
+      done: done.has(`act-${a.id}`),
+    });
+  }
   const results = draft.courses.filter((c) => draft.results[c.id]);
 
   const needFiles = results.filter((c) => {
@@ -158,7 +170,7 @@ export function setupTodo(draft: SemesterDraft, today: Day = toDay()): TodoItem[
 
   // Disagreements and questions, a few a day, nearest exam first. Exam dates
   // aren't listed: the Orchestrator checks each one in the two weeks before it.
-  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && toDay(new Date(d)) === today && done.has(k)).length;
+  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && !k.startsWith("act-") && toDay(new Date(d)) === today && done.has(k)).length;
   const groups = new Map<string, string[]>();
   for (const x of asksOf(draft, today)) if (done.has(x.key) || done.has(x.sub) || left-- > 0) groups.set(x.key, [...(groups.get(x.key) ?? []), x.text]);
 
