@@ -1120,6 +1120,17 @@ function setupTodo(draft, today = toDay()) {
       done: done.has("place")
     }
   ];
+  for (const a of draft.actions ?? []) {
+    const c = draft.courses.find((x) => x.id === a.courseId);
+    const when = a.date ? `${a.date}${a.time ? ` ${a.time}` : ""}` : "";
+    items.push({
+      key: `act-${a.id}`,
+      title: `${c ? `${label(c)}: ` : ""}${a.title}${when ? ` (${when})` : ""}`,
+      body: [a.note, when && draft.calendarImportedAt && draft.calendarLive !== false && `It's in your calendar on ${when} too.`].filter(Boolean).join("\n\n") || "Tell StudyDesk once it's done.",
+      chatPrompt: `Next on your list: ${a.title}${when ? ` (${when})` : ""}${c ? ` for ${c.name}` : ""}.${a.note ? ` ${a.note}` : ""} Tell me once it's done, or if it doesn't apply to you.`,
+      done: done.has(`act-${a.id}`)
+    });
+  }
   const results = draft.courses.filter((c) => draft.results[c.id]);
   const needFiles = results.filter((c) => {
     const r = draft.results[c.id];
@@ -1161,7 +1172,7 @@ ${list}`,
       done: done.has("unsure")
     });
   }
-  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && toDay(new Date(d)) === today && done.has(k)).length;
+  let left = ASKS_PER_DAY - Object.entries(draft.todoDoneOn ?? {}).filter(([k, d]) => k !== "anki" && k !== "place" && !k.startsWith("act-") && toDay(new Date(d)) === today && done.has(k)).length;
   const groups = /* @__PURE__ */ new Map();
   for (const x of asksOf(draft, today)) if (done.has(x.key) || done.has(x.sub) || left-- > 0) groups.set(x.key, [...groups.get(x.key) ?? [], x.text]);
   for (const [key2, lines] of groups) {
@@ -1569,6 +1580,24 @@ function applyOps(desk0, ops, o) {
         }
         fact(c, text);
         lines.push(`Noted${c ? ` for ${c.name}` : ""}: "${text}"`);
+        break;
+      }
+      case "add_action": {
+        const title = str(op.title);
+        const c = op.course ? course(op) : null;
+        const date = str(op.date);
+        const time = op.time ? hhmm(str(op.time)) : null;
+        if (!title || op.course && !c || date && !isRealDay(date) || op.time && !time) {
+          if (!title) errors.push("add_action: needs the title (what the student must do).");
+          if (date && !isRealDay(date)) errors.push(`add_action: "${date}" is not a day (YYYY-MM-DD).`);
+          if (op.time && !time) errors.push(`add_action: "${str(op.time)}" is not a time (HH:MM).`);
+          break;
+        }
+        const list = desk.draft.actions ?? [];
+        if (list.some((a) => a.courseId === (c?.id ?? null) && a.title.toLowerCase() === title.toLowerCase())) break;
+        touch("actions", [...list, { id: uid(), courseId: c?.id ?? null, title, date: date || null, time: date ? time : null, note: str(op.why ?? op.note), addedAt: now }]);
+        const inCalendar = date && desk.draft.calendarImportedAt && desk.draft.calendarLive !== false;
+        lines.push(`To do: "${title}"${date ? `, ${shortDate(time ? `${date}T${time}` : date)}` : ""}${inCalendar ? ", also in your calendar" : ""}`);
         break;
       }
       case "add_gap": {
@@ -2821,7 +2850,7 @@ const ORG_CONFIG = {
   firstSweepAfterDays: 7,
   maxQuestionsPerCourse: 3
 };
-const NIGHTLY_OPS = /* @__PURE__ */ new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language", "add_wish"]);
+const NIGHTLY_OPS = /* @__PURE__ */ new Set(["set_exam_date", "set_due", "add_homework", "add_fact", "set_language", "add_wish", "add_action"]);
 const fmtDue = (s) => s.replace("T", " ");
 function calendarSection(cal, today) {
   if (!cal?.lines) return "None tonight (the student doesn't follow their calendar in StudyDesk, or the page hasn't read it since this update).";
@@ -2836,6 +2865,7 @@ function shallowTurns(draft, profile, org, today, calendar) {
     const homework = (r?.assignments ?? []).map((a) => `  - ${a.title} (id ${a.id}), due ${fmtDue(a.dueAt)}, ${a.tasks.length} tasks`).join("\n") || "  - none known";
     const dates = (r?.keyDates ?? []).map((k) => `  - ${k.kind} "${k.title}" on ${k.date}`).join("\n") || "  - none known";
     const facts = draft.facts.filter((f) => f.courseId === c.id).map((f) => `  - "${f.text}"`).join("\n") || "  - none";
+    const actions = (draft.actions ?? []).filter((a) => a.courseId === c.id).map((a) => `  - "${a.title}"${a.date ? ` (${a.date})` : ""}`).join("\n") || "  - none";
     const files = draft.uploads.filter((u) => u.courseId === c.id).map((u) => `  - ${u.fileName}${u.studentNote ? ` (${u.studentNote})` : ""}`).join("\n") || "  - none";
     const skills = (r?.skills ?? []).map((s) => s.name).slice(0, 60).join("; ");
     return `### ${c.name} (id ${c.id}, short "${c.short}")
@@ -2847,6 +2877,8 @@ Exams and quizzes StudyDesk knows:
 ${dates}
 What the student said:
 ${facts}
+To dos already saved (don't add these again, however you'd word them):
+${actions}
 Files the student gave:
 ${files}
 Skills (names): ${skills || "none yet"}
@@ -2862,6 +2894,8 @@ For each course, check whether anything StudyDesk relies on has changed or is mi
 **Deadlines in the calendar.** Many deadlines live only in the student's own calendar below (a sheet to hand in, a tick list like "Kreuzerl", "Abgabe", "due", a quiz), in any language. For every entry that is a deadline of one of the courses and that StudyDesk doesn't know yet (no homework of that course due at that time), add it with add_homework, source "calendar". The due time is the time the entry names ("bis 11:00"), else its end, else 23:59. Give the sheet's tasks if you can find the sheet (the student's files, the course's pages); otherwise send "tasks": [] and StudyDesk asks the student for the sheet. A known homework whose calendar entry shows another time gets set_due.
 
 **Rhythms.** If a course's deadlines come in a rhythm (say every Wednesday 11:00, from its homework and the calendar) and the next one in that rhythm within two weeks is in neither, don't add it: ask "Is there a <course> sheet due <weekday, date, time>?".
+
+**Things the student must do.** Anything you find that needs the student to act (an exam or course registration opens, a group sign-up, a form or fee, picking something up) is an add_action, never only an add_fact: a short title saying what to do ("Register for the GET VO exam"), the day it opens or is due, the time if the source names one. One per thing, not one per exam date.
 
 **Data you need.** The student's StudyDesk data is in files next to this conversation (the instructions above say where): open what matters before you decide, e.g. past quests and grades, the course's files. If data StudyDesk doesn't keep at all would change what you'd do, save one wish (add_wish) for the developer; not one of the wishes already saved.
 
@@ -2883,6 +2917,7 @@ A JSON array of operations, [] when nothing changed. Only these:
 - {"op":"set_due","course":"<id>","homework":"<homework id or title>","dueAt":"YYYY-MM-DDTHH:MM","source":"..."}
 - {"op":"add_homework","course":"<id>","title":"...","dueAt":"YYYY-MM-DDTHH:MM","tasks":[{"label":"1a","text":"<task word for word>","skill":"<skill name from the list>","points":null}],"source":"..."}
 - {"op":"add_fact","course":"<id>","text":"<what you found, one sentence, with the source>"}
+- {"op":"add_action","course":"<id>","title":"<what the student must do, starting with the verb>","date":"YYYY-MM-DD","time":"HH:MM" or null,"source":"..."}
 - {"op":"add_wish","text":"<what you'd need, one sentence for the student>","title":"<what to build, under 80 characters>","asked":"...","missing":"...","fix":"..."} (title, asked, missing and fix become the developer's public GitHub issue: nothing about the student, no names, school, courses or dates)
 === QUESTIONS ===
 At most ${ORG_CONFIG.maxQuestionsPerCourse} per course, only what the student must answer and you couldn't find. One per line: "<course id>: <question>". Write "none" when there is nothing.
@@ -3220,6 +3255,14 @@ function sizedBy(semester, calendar, busy, now) {
   const ago = h < 1 ? "less than an hour ago" : h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
   return `It's sized from your calendar, last read ${ago}.`;
 }
+function noQuestLine(semester, tomorrow) {
+  const until = addDays(tomorrow, QUEST_CONFIG.assignmentLookaheadDays);
+  const missing = semester.assignments.filter((a) => !a.tasks.length && a.dueAt.slice(0, 10) >= tomorrow && a.dueAt.slice(0, 10) <= until).sort((a, b) => a.dueAt < b.dueAt ? -1 : 1);
+  if (!missing.length) return "Nothing to do tomorrow, so there's no quest.";
+  const name = (id) => semester.courses.find((c) => c.id === id)?.name ?? "";
+  const list = missing.map((a) => `${name(a.courseId)}: ${a.title}, due ${formatDue(a.dueAt, addDays(tomorrow, -1))}`);
+  return `No quest for tomorrow: you have due dates (${list.join("; ")}), but I don't have ${missing.length === 1 ? "that sheet" : "those sheets"} yet, so I can't plan the work. Drop ${missing.length === 1 ? "it" : "them"} into Organize (it's on your To do).`;
+}
 async function writeTomorrow(semester, calendar, records, mastery, tomorrow, now, d, log) {
   const out = { pending: false, record: null };
   if (!semester) {
@@ -3249,7 +3292,7 @@ async function writeTomorrow(semester, calendar, records, mastery, tomorrow, now
     questId: `qst_${tomorrow}_${now.toString(36)}`
   });
   if (res.kind !== "quest") {
-    log.push(res.kind === "no_time" ? "Tomorrow has no study time planned, so there's no quest." : "Nothing to do tomorrow, so there's no quest.");
+    log.push(res.kind === "no_time" ? "Tomorrow has no study time planned, so there's no quest." : noQuestLine(semester, tomorrow));
     return out;
   }
   const { states } = replay(mastery.skills, mastery.attempts, mastery.reviews);
