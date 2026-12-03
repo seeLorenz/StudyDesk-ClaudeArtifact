@@ -226,6 +226,12 @@ describe("the organization agent's nightly check", () => {
     expect(t).toContain('exam "Final exam" on 2027-02-10');
   });
 
+  it("sees the To do actions it already saved, so it doesn't add them again each night", () => {
+    const actions = [{ id: "a1", courseId: "c1", title: "Register for the final exam", date: "2026-11-20", time: null, note: "", addedAt: 0 }];
+    const t = shallowTurns({ ...draft(), actions }, profile, {}, TUE)[0].content;
+    expect(t).toContain('- "Register for the final exam" (2026-11-20)');
+  });
+
   it("sees the calendar's dated entries and the wishes already saved", () => {
     const cal = { readAt: 0, from: TUE, days: 14, busy: {}, lines: ["2026-11-02 10:30-11:00: old", "2026-11-04 10:30-11:00: Mathe A UE – Kreuzerl bis 11:00"] };
     const t = shallowTurns(draft(), { ...profile, wishes: [{ text: "See the course forum", at: 0 }] }, {}, TUE, cal)[0].content;
