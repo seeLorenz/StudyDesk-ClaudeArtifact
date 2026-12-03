@@ -2865,6 +2865,7 @@ function shallowTurns(draft, profile, org, today, calendar) {
     const homework = (r?.assignments ?? []).map((a) => `  - ${a.title} (id ${a.id}), due ${fmtDue(a.dueAt)}, ${a.tasks.length} tasks`).join("\n") || "  - none known";
     const dates = (r?.keyDates ?? []).map((k) => `  - ${k.kind} "${k.title}" on ${k.date}`).join("\n") || "  - none known";
     const facts = draft.facts.filter((f) => f.courseId === c.id).map((f) => `  - "${f.text}"`).join("\n") || "  - none";
+    const actions = (draft.actions ?? []).filter((a) => a.courseId === c.id).map((a) => `  - "${a.title}"${a.date ? ` (${a.date})` : ""}`).join("\n") || "  - none";
     const files = draft.uploads.filter((u) => u.courseId === c.id).map((u) => `  - ${u.fileName}${u.studentNote ? ` (${u.studentNote})` : ""}`).join("\n") || "  - none";
     const skills = (r?.skills ?? []).map((s) => s.name).slice(0, 60).join("; ");
     return `### ${c.name} (id ${c.id}, short "${c.short}")
@@ -2876,6 +2877,8 @@ Exams and quizzes StudyDesk knows:
 ${dates}
 What the student said:
 ${facts}
+To dos already saved (don't add these again, however you'd word them):
+${actions}
 Files the student gave:
 ${files}
 Skills (names): ${skills || "none yet"}
