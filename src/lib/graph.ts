@@ -15,9 +15,10 @@ export type Item = { label?: string; dashed?: boolean } & (
 export type Graph = { x: [number, number]; y: [number, number]; sliders: Slider[]; items: Item[]; show: Array<{ label: string; value: Expr }> };
 
 /** The prompt rule that tells Claude about graphs. */
-export const GRAPH_RULE = `- Where seeing it makes an idea click (how a function behaves, a limit, where something breaks, how a parameter changes a curve), add an interactive graph as a \`\`\`graph code block of JSON, right where the argument needs it. At most one or two per answer, and none where a picture doesn't help. Example:
-{"x":[-1,3],"y":[-1,9],"sliders":[{"name":"h","min":0.01,"max":2,"value":2}],"draw":[{"fn":"x^2","label":"f(x) = x²"},{"line":[[1,1],["1+h","(1+h)^2"]],"label":"secant","dashed":true},{"point":["1+h","(1+h)^2"]}],"show":[{"label":"slope","value":"((1+h)^2-1)/h"}]}
-  "draw" items: "fn" (a curve in x, optional "domain":[a,b]), "point" (optional "hollow":true for an excluded point), "line" (through two points), "segment" (between two points); each may have a plain-text "label" and "dashed":true. Numbers may be expressions in x and slider names with + - * / ^, sin cos tan asin acos atan sinh cosh tanh exp ln log10 sqrt abs floor sign min max, pi, e. The student drags sliders, and Play glides one from its "value" to the far end of its range. Choose "x" and "y" so what matters sits well inside the window with room around it (not where curves leave at a corner), and keep labels short.`;
+export const GRAPH_RULE = `- Graphs are a rare tool, not a habit: most answers have none. Add one only when a picture shows what words, a formula and a small table can't (how a curve behaves near a limit or asymptote, how an error grows, where something breaks, how a parameter reshapes a curve), never just to confirm a result you already computed. At most one per answer.
+  Write it as a \`\`\`graph code block of JSON right after the paragraph whose step it illustrates, inside the explanation, not as an extra at the end. Your text must make the point on its own and the graph only illustrates it, so never write about the graph ("The graph shows…", "In the graph below…"). Example:
+{"x":[-1,3],"sliders":[{"name":"h","min":0.01,"max":2,"value":2}],"draw":[{"fn":"x^2","label":"f(x) = x²"},{"line":[[1,1],["1+h","(1+h)^2"]],"label":"secant","dashed":true},{"point":["1+h","(1+h)^2"]}],"show":[{"label":"slope","value":"((1+h)^2-1)/h"}]}
+  "draw" items: "fn" (a curve in x, optional "domain":[a,b]), "point" (optional "hollow":true for an excluded point), "line" (through two points), "segment" (between two points); each may have a "label" of a few plain-text words and "dashed":true. Numbers may be expressions in x and slider names with + - * / ^, sin cos tan asin acos atan sinh cosh tanh exp ln log10 sqrt abs floor sign min max, pi, e. The student drags sliders, and Play glides one from its "value" to the far end of its range. Choose "x" so the behaviour your text talks about fills the window. Leave out "y": the page fits it to what's drawn (give "y":[from,to] only to show one specific region).`;
 
 const FNS: Record<string, (...a: number[]) => number> = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan,
@@ -118,7 +119,6 @@ export function parseGraph(src: string): Graph | null {
   }
   if (!raw || typeof raw !== "object") throw new Error("the graph must be a JSON object");
   const x = range(raw.x, '"x"');
-  const y = range(raw.y, '"y"');
   const sliders = ((raw.sliders ?? []) as Array<Record<string, unknown>>).map((s): Slider => {
     if (typeof s.name !== "string" || !/^[a-zA-Z_]\w*$/.test(s.name)) throw new Error("each slider needs a name");
     const [min, max] = range([s.min, s.max], `slider ${s.name}`);
@@ -149,7 +149,44 @@ export function parseGraph(src: string): Graph | null {
   });
   if (!items.length) throw new Error("nothing to draw");
   const show = ((raw.show ?? []) as Array<Record<string, unknown>>).map((s) => ({ label: String(s.label ?? ""), value: expr(s.value) }));
-  return { x, y, sliders, items, show };
+  return { x, y: raw.y === undefined ? fitY(items, sliders, x) : range(raw.y, '"y"'), sliders, items, show };
+}
+
+/**
+ * A y-window around what's drawn, at each slider's start and both ends so
+ * Play never runs off it. Spikes near an asymptote don't stretch it: curves
+ * count only up to one body-height beyond their middle 90%.
+ */
+export function fitY(items: Item[], sliders: Slider[], [x0, x1]: [number, number]): [number, number] {
+  const start: Env = Object.fromEntries(sliders.map((s) => [s.name, s.value]));
+  const envs = [start, ...sliders.flatMap((s) => [s.min, s.max].map((v) => ({ ...start, [s.name]: v })))];
+  const curve: number[] = [];
+  const fixed: number[] = [];
+  for (const env of envs)
+    for (const it of items) {
+      // A line's two points only fix its direction (a vertical one often uses a made-up second point), so lines don't count.
+      if (it.kind === "line") continue;
+      if (it.kind !== "fn") {
+        for (const p of it.kind === "point" ? [it.at] : [it.a, it.b]) fixed.push(p[1](env));
+        continue;
+      }
+      const [a, b] = it.domain ? [Math.max(x0, it.domain[0](env)), Math.min(x1, it.domain[1](env))] : [x0, x1];
+      for (let k = 0; k <= 200; k++) curve.push(it.f({ ...env, x: a + ((b - a) * k) / 200 }));
+    }
+  const c = curve.filter(Number.isFinite).sort((p, q) => p - q);
+  const ys = fixed.filter(Number.isFinite);
+  if (c.length) {
+    const [p5, p95] = [c[Math.floor(c.length * 0.05)], c[Math.ceil(c.length * 0.95) - 1]];
+    const body = p95 - p5;
+    ys.push(Math.max(c[0], p5 - body), Math.min(c[c.length - 1], p95 + body));
+  }
+  if (!ys.length) throw new Error("nothing can be drawn in this window");
+  let [lo, hi] = [Math.min(...ys), Math.max(...ys)];
+  // Show the x-axis when it's close by anyway.
+  if (lo > 0 && lo < (hi - lo) * 0.3) lo = 0;
+  if (hi < 0 && -hi < (hi - lo) * 0.3) hi = 0;
+  const pad = hi > lo ? (hi - lo) * 0.08 : Math.max(1, Math.abs(lo) * 0.1);
+  return [lo - pad, hi + pad];
 }
 
 /**

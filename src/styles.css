@@ -4437,6 +4437,9 @@ input::placeholder {
 .graph-tick {
   fill: var(--ink-3);
   font-size: 12px;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
 }
 .graph-stroke {
   stroke-width: 2.5;
@@ -4451,6 +4454,24 @@ input::placeholder {
   paint-order: stroke;
   stroke: var(--surface);
   stroke-width: 4px;
+}
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.graph-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  margin: 0 6px 0.3em 0;
+  border-top: 2.5px solid var(--key);
+}
+.graph-legend .is-dashed::before {
+  border-top-style: dashed;
 }
 .graph-controls {
   margin-top: 10px;

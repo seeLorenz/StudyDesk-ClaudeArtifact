@@ -37,6 +37,27 @@ describe("parseGraph", () => {
   });
 });
 
+describe("fitY", () => {
+  const y = (draw: unknown[], x = [-1, 3], sliders: unknown[] = []) => parseGraph(JSON.stringify({ x, sliders, draw }))!.y;
+  it("fits the curves snugly and keeps a nearby x-axis in view", () => {
+    const [lo, hi] = y([{ fn: "x^2" }]);
+    expect(lo).toBeLessThan(0);
+    expect(lo).toBeGreaterThan(-1);
+    expect(hi).toBeGreaterThan(9);
+    expect(hi).toBeLessThan(10);
+    // Far from 0 (the screenshot's exponent around -6): no empty band down to the axis.
+    expect(y([{ fn: "3*ln(cos(2x))/x^2" }], [-0.6, 0.6])[1]).toBeLessThan(-4);
+  });
+  it("isn't stretched by an asymptote, and covers every slider position", () => {
+    const [lo, hi] = y([{ fn: "1/(x-1)" }], [-2, 4]);
+    expect(hi - lo).toBeLessThan(40);
+    expect(y([{ fn: "a*x" }], [0, 1], [{ name: "a", min: 1, max: 5, value: 1 }])[1]).toBeGreaterThan(5);
+  });
+  it("keeps a \"y\" that Claude gave", () => {
+    expect(parseGraph(JSON.stringify({ x: [0, 1], y: [-2, 2], draw: [{ fn: "x" }] }))!.y).toEqual([-2, 2]);
+  });
+});
+
 describe("sampleFn", () => {
   it("breaks a curve at an asymptote instead of joining the branches", () => {
     expect(sampleFn(compile("1/(x-1)", ["x"]), {}, -2, 4, [-5, 5])).toHaveLength(2);

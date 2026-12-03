@@ -55,25 +55,32 @@ function draw(box: HTMLElement, g: Graph): void {
   const sy = (y: number) => H - ((y - y0) / (y1 - y0)) * H;
 
   const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": g.items.map((i) => i.label).filter(Boolean).join(", ") || "Graph" }, box);
-  // Grid, axes and tick numbers never change; the plot layer is redrawn on every slider move.
-  // Numbers at the window's very edge would be cut off, so those ticks get a grid line only.
+  // Grid, axes and tick numbers never change; the plot layer between them is redrawn on every slider move.
+  // Numbers sit above the plot so no curve hides them; at the window's very edge they'd be cut off, so those ticks get a grid line only.
   const inside = (t: number, a: number, b: number) => t !== 0 && t - a > (b - a) * 0.03 && b - t > (b - a) * 0.03;
   const xt = ticks(x0, x1);
   const yt = ticks(y0, y1, 5);
   // Where the axes are, or the window's edge when 0 is outside it.
   const xAxisY = Math.min(Math.max(sy(0), 0), H);
   const yAxisX = Math.min(Math.max(sx(0), 0), W);
-  for (const t of xt) {
-    svg("line", { x1: sx(t), x2: sx(t), y1: 0, y2: H, class: "graph-grid" }, root);
-    if (inside(t, x0, x1)) svg("text", { x: sx(t), y: Math.min(xAxisY + 16, H - 4), "text-anchor": "middle", class: "graph-tick" }, root).textContent = formatValue(t);
-  }
-  for (const t of yt) {
-    svg("line", { x1: 0, x2: W, y1: sy(t), y2: sy(t), class: "graph-grid" }, root);
-    if (inside(t, y0, y1)) svg("text", { x: Math.max(yAxisX - 6, 26), y: sy(t) + 4, "text-anchor": "end", class: "graph-tick" }, root).textContent = formatValue(t);
-  }
+  for (const t of xt) svg("line", { x1: sx(t), x2: sx(t), y1: 0, y2: H, class: "graph-grid" }, root);
+  for (const t of yt) svg("line", { x1: 0, x2: W, y1: sy(t), y2: sy(t), class: "graph-grid" }, root);
   svg("line", { x1: 0, x2: W, y1: xAxisY, y2: xAxisY, class: "graph-axis" }, root);
   svg("line", { x1: yAxisX, x2: yAxisX, y1: 0, y2: H, class: "graph-axis" }, root);
   const plot = svg("g", {}, root);
+  // With the x-axis above the window, its numbers go along the bottom, away from the curves' top edge.
+  const xNumY = sy(0) < 0 ? H - 6 : Math.min(xAxisY + 16, H - 4);
+  for (const t of xt) if (inside(t, x0, x1)) svg("text", { x: sx(t), y: xNumY, "text-anchor": "middle", class: "graph-tick" }, root).textContent = formatValue(t);
+  for (const t of yt) if (inside(t, y0, y1)) svg("text", { x: Math.max(yAxisX - 6, 26), y: sy(t) + 4, "text-anchor": "end", class: "graph-tick" }, root).textContent = formatValue(t);
+
+  // Curve and line names go in a legend under the graph: inside it they collided with each other and the curves, and got cut off at the edge.
+  const named = g.items.map((item, i) => ({ item, color: COLORS[i % COLORS.length] })).filter(({ item }) => item.label && item.kind !== "point");
+  if (named.length) {
+    const legend = html("div", "graph-legend", box);
+    for (const { item, color } of named) {
+      html("span", item.dashed ? "is-dashed" : "", legend, item.label).style.setProperty("--key", color);
+    }
+  }
 
   const controls = html("div", "graph-controls", box);
   const outputs: Array<() => void> = [];
@@ -125,37 +132,30 @@ function draw(box: HTMLElement, g: Graph): void {
   redraw();
 }
 
-/** `taken`: the [left, baseline] of labels already placed, so labels in a crowded corner stack instead of overlapping. */
+/** `taken`: the [left, baseline] of point labels already placed, so labels in a crowded corner stack instead of overlapping. */
 type Scale = { sx: (x: number) => number; sy: (y: number) => number; x0: number; x1: number; y: [number, number]; taken: Array<[number, number]> };
 
 function drawItem(plot: SVGElement, item: Item, env: Env, color: string, { sx, sy, x0, x1, y, taken }: Scale): void {
   const stroke = { stroke: color, fill: "none", class: "graph-stroke" + (item.dashed ? " is-dashed" : "") };
   const [W, H] = [sx(x1), sy(y[0])];
-  const label = (px: number, py: number, anchor = "start") => {
-    if (!item.label || !Number.isFinite(px) || !Number.isFinite(py)) return;
-    // A label that would run off the right edge goes on the left of its spot instead.
-    if (anchor === "start" && px > W - 8 * item.label.length) [px, anchor] = [px - 16, "end"];
-    const w = 7.5 * item.label.length;
-    const left = Math.max(anchor === "end" ? px - w : px, 4);
-    let ty = Math.min(Math.max(py, 14), H - 6);
-    for (let k = 0; k < 8 && taken.some(([l, b]) => Math.abs(b - ty) < 15 && l < left + w && left < l + w); k++) ty = ty + 16 > H - 6 ? 14 : ty + 16;
-    taken.push([left, ty]);
-    svg("text", { x: anchor === "end" ? left + w : left, y: ty, "text-anchor": anchor, fill: color, class: "graph-label" }, plot).textContent = item.label;
-  };
   const at = (p: [(e: Env) => number, (e: Env) => number]) => [p[0](env), p[1](env)];
 
   if (item.kind === "fn") {
     const [from, to] = item.domain ? at(item.domain) : [x0, x1];
     const parts = sampleFn(item.f, env, Math.max(from, x0), Math.min(to, x1), y);
     for (const pts of parts) svg("path", { d: "M" + pts.map(([px, py]) => `${sx(px).toFixed(1)},${sy(py).toFixed(1)}`).join("L"), ...stroke }, plot);
-    // Label the curve at its last point inside the window.
-    const end = parts.flat().filter(([, py]) => py >= y[0] && py <= y[1]).pop();
-    if (end) label(sx(end[0]) - 4, sy(end[1]) - 8, "end");
   } else if (item.kind === "point") {
     const [px, py] = at(item.at);
     if (!Number.isFinite(px) || !Number.isFinite(py)) return;
     svg("circle", { cx: sx(px), cy: sy(py), r: 4.5, stroke: color, fill: item.hollow ? "var(--surface)" : color, "stroke-width": 2 }, plot);
-    label(sx(px) + 8, sy(py) - 8);
+    if (!item.label) return;
+    // Up and to the right of the point, or to its left near the right edge.
+    const w = 7.5 * item.label.length;
+    const left = Math.max(4, sx(px) + 8 + w > W ? sx(px) - 8 - w : sx(px) + 8);
+    let ty = Math.min(Math.max(sy(py) - 8, 14), H - 6);
+    for (let k = 0; k < 8 && taken.some(([l, b]) => Math.abs(b - ty) < 15 && l < left + w && left < l + w); k++) ty = ty + 16 > H - 6 ? 14 : ty + 16;
+    taken.push([left, ty]);
+    svg("text", { x: left, y: ty, fill: color, class: "graph-label" }, plot).textContent = item.label;
   } else {
     let [ax, ay] = at(item.a);
     let [bx, by] = at(item.b);
@@ -173,6 +173,5 @@ function drawItem(plot: SVGElement, item: Item, env: Env, color: string, { sx, s
       [ax, ay, bx, by] = [lo, yAt(lo), hi, yAt(hi)];
     }
     svg("line", { x1: sx(ax), y1: sy(ay), x2: sx(bx), y2: sy(by), ...stroke }, plot);
-    label(sx(bx) - 6, sy(by) - 8, "end");
   }
 }
