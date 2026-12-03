@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-project-thread-gaaqcn",
+  "branch": "claude/project-thread-gaaqcn",
+  "notes": "Graphs: content decides when, per-step picture test instead of a quota",
+  "dataVersion": 1,
+  "builtAt": "2026-12-03T17:13:02.936Z",
+  "commit": "1d19614d8057259202b11fe00fa33402abb28d45"
+}
