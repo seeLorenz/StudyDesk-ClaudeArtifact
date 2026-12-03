@@ -108,6 +108,9 @@ export type IntakeReport = {
 /** Something the student said, passed on word for word ("the exam is on 28 Jan"). */
 export type StudentFact = { id: string; courseId: string | null; text: string; addedAt: number };
 
+/** Something only the student can do (register for an exam, sign up for a group): a To do, and a calendar entry when dated. */
+export type StudentAction = { id: string; courseId: string | null; title: string; date: Day | null; time: string | null; note: string; addedAt: number };
+
 /** Where a skill is covered in a real file, so later only those lines are read. */
 export type CatalogEntry = { skillId: string; uploadId: string; where: string };
 
@@ -186,6 +189,8 @@ export type SemesterDraft = {
   sweepDates?: Record<string, Day>;
   /** Gaps the tutor noticed in Ask (add_gap); quests check them first. */
   gaps?: Gap[];
+  /** Things to do found by the nightly check or the Orchestrator (add_action); To do lists them until ticked. */
+  actions?: StudentAction[];
   createdAt: number;
   updatedAt: number;
 };

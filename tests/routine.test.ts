@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callId, deferredAsk, isPending } from "../src/routine/deferred";
-import { runNightly, type NightInput, type NightResult, type RoutineDoc } from "../src/routine/nightly";
+import { noQuestLine, runNightly, type NightInput, type NightResult, type RoutineDoc } from "../src/routine/nightly";
 import { applyShallow, applySweep, mergeGrading, outboxOrder, type GradingOutbox, type OutboxDoc, type ShallowOutbox } from "../src/routine/apply";
 import { clampSweep, nextOrgState, parseShallow, shallowTurns, sweepsDue } from "../src/routine/org";
 import { nightlyCron, scheduleFits, schedulePrompt } from "../src/platform/schedule";
@@ -226,6 +226,12 @@ describe("the organization agent's nightly check", () => {
     expect(t).toContain('exam "Final exam" on 2027-02-10');
   });
 
+  it("sees the To do actions it already saved, so it doesn't add them again each night", () => {
+    const actions = [{ id: "a1", courseId: "c1", title: "Register for the final exam", date: "2026-11-20", time: null, note: "", addedAt: 0 }];
+    const t = shallowTurns({ ...draft(), actions }, profile, {}, TUE)[0].content;
+    expect(t).toContain('- "Register for the final exam" (2026-11-20)');
+  });
+
   it("sees the calendar's dated entries and the wishes already saved", () => {
     const cal = { readAt: 0, from: TUE, days: 14, busy: {}, lines: ["2026-11-02 10:30-11:00: old", "2026-11-04 10:30-11:00: Mathe A UE – Kreuzerl bis 11:00"] };
     const t = shallowTurns(draft(), { ...profile, wishes: [{ text: "See the course forum", at: 0 }] }, {}, TUE, cal)[0].content;
@@ -251,6 +257,20 @@ The exam moved by two days.`;
     expect(r.questions).toEqual([{ courseId: "c1", text: "Is the midterm optional?" }]);
     expect(r.nextSweep.c1).toBe("2026-11-06");
     expect(() => parseShallow("nothing", draft(), TUE)).toThrow();
+  });
+
+  it("lets the check add things the student must do", () => {
+    const reply = `=== CHANGES ===\n[{"op":"add_action","course":"c1","title":"Register for the exam","date":"2026-11-20","source":"course page"}]\n=== QUESTIONS ===\nnone\n=== NEXT DEEP SWEEP ===\n=== NOTE ===\nRegistration opens.`;
+    expect(parseShallow(reply, draft(), TUE).ops).toEqual([{ op: "add_action", course: "c1", title: "Register for the exam", date: "2026-11-20", why: "course page" }]);
+  });
+
+  it("says which missing sheets keep it from writing a quest", () => {
+    const sem = sampleSemester(TUE, 0);
+    expect(noQuestLine({ ...sem, assignments: [] }, TUE)).toBe("Nothing to do tomorrow, so there's no quest.");
+    const c = sem.courses[0];
+    const line = noQuestLine({ ...sem, assignments: [{ id: "k", courseId: c.id, title: "Sheet 7", dueAt: `${TUE}T11:00`, tasks: [] }] }, TUE);
+    expect(line).toContain(`${c.name}: Sheet 7, due tomorrow 11:00`);
+    expect(line).toContain("I don't have that sheet yet");
   });
 
   it("applies a check through the normal change rules, and re-opens questions", () => {

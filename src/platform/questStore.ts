@@ -7,6 +7,7 @@
 //   data/users/<uid>/calendar              the latest read of the coming days' calendar
 //   data/users/<uid>/calendarWant          tomorrow's study times, as the nightly run planned them
 //   data/users/<uid>/calendarWritten       the study entries already in the calendar (src/quests/times.ts)
+//   data/users/<uid>/actionEntries         calendar entries of the student's To do actions, by action id
 // Elsewhere it falls back to this browser's localStorage.
 
 import { host } from "./host";
@@ -41,6 +42,8 @@ export interface QuestStore {
   loadEntries(): Promise<{ want: CalendarWant | null; written: CalendarWritten | null }>;
   saveWritten(w: CalendarWritten): Promise<void>;
   saveWant(w: CalendarWant): Promise<void>;
+  loadActionEntries(): Promise<Record<string, string>>;
+  saveActionEntries(m: Record<string, string>): Promise<void>;
 }
 
 const plain = <T>(x: T) => JSON.parse(JSON.stringify(x)) as Record<string, unknown>;
@@ -99,6 +102,13 @@ function cloudQuestStore(db: DB, uid: string): QuestStore {
     },
     async saveWant(w) {
       await db.doc(`data/users/${uid}/calendarWant`).set(plain(w));
+    },
+    async loadActionEntries() {
+      const snap = await db.doc(`data/users/${uid}/actionEntries`).get();
+      return snap.exists ? (snap.data() as Record<string, string>) : {};
+    },
+    async saveActionEntries(m) {
+      await db.doc(`data/users/${uid}/actionEntries`).set(m);
     },
     async loadRecords() {
       return (await records.get()).docs.filter((d) => d.exists).map((d) => d.data() as unknown as QuestRecord);
@@ -203,6 +213,10 @@ function localQuestStore(): QuestStore {
     },
     async saveWritten() {},
     async saveWant() {},
+    async loadActionEntries() {
+      return {};
+    },
+    async saveActionEntries() {},
     async loadReviewChats() {
       return read().reviews ?? {};
     },
