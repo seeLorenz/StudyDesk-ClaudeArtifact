@@ -1,8 +1,8 @@
 {
   "version": "branch-claude-project-thread-qv2x17-mixed-days",
   "branch": "claude/project-thread-qv2x17-mixed-days",
-  "notes": "Mixed quest days: main block plus other courses' homework and review, slack check, re-plan when a missing sheet arrives",
+  "notes": "Slack check: flag the earlier sheets too, count from tomorrow; keep earliest deadline first across courses",
   "dataVersion": 1,
-  "builtAt": "2026-12-02T17:04:36.343Z",
-  "commit": "6c5ead4f2db3dac94ae459e918f6e9889692ba1d"
+  "builtAt": "2026-12-03T21:16:18.096Z",
+  "commit": "a22b6a80495aaf32aef5b5795669baf3c28d95d4"
 }

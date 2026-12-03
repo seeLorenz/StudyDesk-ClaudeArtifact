@@ -2337,9 +2337,10 @@ function urgentHomework(input) {
   const byId = new Map(semester.skills.map((s) => [s.id, s]));
   const slowness = slownessFactor(semester.skills, attempts);
   const out = /* @__PURE__ */ new Set();
+  const earlier = [];
   let need = 0;
   let free = 0;
-  let day = today;
+  let day = addDays(today, 1);
   for (const a of upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays)) {
     const due = a.dueAt.slice(0, 10);
     for (; day < due; day = addDays(day, 1)) free += dayBudget(input, day).budgetMinutes;
@@ -2347,7 +2348,9 @@ function urgentHomework(input) {
       const sk = byId.get(t.skillId);
       if (sk) need += expectedMinutes(sk, attempts, slowness);
     }
-    if (due <= addDays(today, QUEST_CONFIG.urgentWithinDays) || need > free) out.add(a.id);
+    earlier.push(a.id);
+    if (need > free) earlier.forEach((id) => out.add(id));
+    else if (due <= addDays(today, QUEST_CONFIG.urgentWithinDays)) out.add(a.id);
   }
   return out;
 }
@@ -2374,14 +2377,16 @@ function mix(input, full) {
   const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
   const homework = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays).filter((a) => urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead);
   const due = (id) => homework.find((a) => a.courseId === id)?.dueAt ?? "~";
+  const mainNext = homework.find((a) => a.courseId === mainId && !urgent.has(a.id))?.dueAt ?? "~";
+  const sideInput = { ...input, semester: { ...semester, assignments: semester.assignments.filter((a) => a.courseId === mainId || urgent.has(a.id) || a.dueAt < mainNext) } };
   const sides = [];
   for (const c of semester.courses.filter((x) => x.id !== mainId).sort((a, b) => due(a.id).localeCompare(due(b.id)))) {
     if (sides.length >= QUEST_CONFIG.maxCoursesPerDay - 1) break;
-    const hw = homework.filter((a) => a.courseId === c.id);
+    const hw = homework.filter((a) => a.courseId === c.id && (urgent.has(a.id) || a.dueAt < mainNext));
     const pressing = hw.some((a) => urgent.has(a.id));
     if (!pressing && (examWeek || free < QUEST_CONFIG.minBlockMinutes)) continue;
     const cap = Math.max(0, hw.length ? free : Math.min(free, full.budgetMinutes * QUEST_CONFIG.mixedReviewShare));
-    const r = planCourse({ ...input, courseId: c.id }, { side: true, cap });
+    const r = planCourse({ ...sideInput, courseId: c.id }, { side: true, cap });
     if (r.kind !== "quest") continue;
     sides.push(r.quest);
     free -= r.quest.plannedMinutes;
