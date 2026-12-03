@@ -1,8 +1,8 @@
 {
   "version": "branch-claude-project-thread-qv2x17-mixed-days",
   "branch": "claude/project-thread-qv2x17-mixed-days",
-  "notes": "Slack check: flag the earlier sheets too, count from tomorrow; keep earliest deadline first across courses",
+  "notes": "Merge branch 'claude/nightly-2026-12-02-surface-actions' into claude/project-thread-qv2x17-mixed-days",
   "dataVersion": 1,
-  "builtAt": "2026-12-03T21:16:18.096Z",
-  "commit": "a22b6a80495aaf32aef5b5795669baf3c28d95d4"
+  "builtAt": "2026-12-03T21:17:12.017Z",
+  "commit": "8f48fc6cc7b921ca98637cfbdc01bfcbb7e098ca"
 }
