@@ -270,6 +270,14 @@ describe("mixed days", () => {
       if (has("la")) expect(has(sem.assignments[1].id)).toBe(true);
     }
   });
+
+  it("a deadline without its sheet doesn't hold back another course's sheet that can be worked on", () => {
+    // Calculus has only a deadline in 3 days whose sheet isn't in yet; Linear algebra's real sheet is due in 4.
+    const s = { ...withLin(4, 2), assignments: [{ id: "kz", courseId: "calc", title: "Kreuzerl", dueAt: `${addDays(TUE, 3)}T11:00`, tasks: [] }, ...withLin(4, 2).assignments.filter((a) => a.id === "la")] };
+    const q = plan({ semester: s, budgetOverride: 120 });
+    expect(q.courseId).toBe("calc"); // the missing sheet still takes the main block (design: "Missing sheets")
+    expect(linParts(q).some((p) => p.kind === "assignment" && p.assignmentId === "la")).toBe(true);
+  });
 });
 
 describe("helpers", () => {
