@@ -1,0 +1,7 @@
+{
+  "version": "v1.3.2",
+  "notes": "Quest days mix things up: next to the main block you get homework and review from your other courses, and the plan is redone when a missing sheet arrives. The deadline check now flags trouble earlier: it counts from tomorrow, flags the earlier sheets that cause a crunch, and keeps the earliest deadline first across all courses. The nightly run asks for sheets it is missing instead of saying \"Nothing to do\", and turns things only you can do (like an exam registration opening) into To dos, with a calendar entry when there is a date. Graphs appear where the content needs them, with a legend instead of clashing labels and a better-fitting y-axis.",
+  "dataVersion": 1,
+  "builtAt": "2026-12-03T21:39:39.685Z",
+  "commit": "25623736f7597a156c4fa779e85fa74b2b725e67"
+}
