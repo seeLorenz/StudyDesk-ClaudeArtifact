@@ -8,6 +8,11 @@ export function toDay(d: Date = new Date()): Day {
   return `${y}-${m}-${day}`;
 }
 
+/** Local time now as "YYYY-MM-DDTHH:MM", the form deadlines are stored in. */
+export function nowLocal(d = new Date()): string {
+  return `${toDay(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 export function addDays(day: Day, n: number): Day {
   const [y, m, d] = day.split("-").map(Number);
   const t = new Date(Date.UTC(y, m - 1, d + n));

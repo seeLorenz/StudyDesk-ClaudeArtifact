@@ -13,7 +13,9 @@ import { passageNoteTurns } from "../chat/prompts";
 import type { PendingAttachment } from "../lib/files";
 import { describedVideos, describeVideo, keepDrop, READ_FILE_TOOL, readKeptFile, recallImages, RECALL_IMAGES, type KeepProgress, type KeptDrop } from "../lib/keep";
 import { IntakeCard } from "../chat/IntakeCard";
-import { toDay } from "../mastery/days";
+import { nowLocal, toDay } from "../mastery/days";
+import { doneTasks, urgentHomework } from "../quests/plan";
+import { readingOf } from "../quests/reading";
 import { AnnotatedMarkdown } from "../notes/AnnotatedMarkdown";
 import { useSideNotes } from "../notes/useSideNotes";
 import { calendarForClaude, readCalendar, type CalendarError } from "../platform/calendar";
@@ -329,9 +331,33 @@ export function OrchestratorPanel(props: Props) {
     if (!env || !draft) return;
     const r = advanceJobs(draft, stateRef.current.jobs);
     if (!r.changed) return;
+    const was = new Set(stateRef.current.jobs.filter((j) => j.status === "running").map((j) => j.id));
     saveState((s) => ({ ...s, jobs: r.jobs }));
     if (r.draft !== draft) void commitDesk({ draft: r.draft, profile: profileRef.current! });
+    const sheets = r.jobs.filter((j) => was.has(j.id) && j.status === "done").flatMap((j) => j.sheets ?? []);
+    if (sheets.length && draft.status === "active") void replanForSheets(env, sheets).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [env, draft, saveState, commitDesk]);
+
+  /**
+   * A sheet StudyDesk was waiting for arrived: today is planned again right away when that changes
+   * today (no quest yet, or the sheet can't wait), never over a started quest. Otherwise the nightly
+   * run plans it as usual (design/quest-creation.md, "Missing sheets").
+   */
+  const replanForSheets = async (e: Env, ids: string[]) => {
+    await loadData(e);
+    const records = recordsRef.current;
+    const q = todaysQuest(records, today);
+    if (q && questStarted(q)) return;
+    const semester = syncSemester(draftRef.current!, profileRef.current!, semesterRef.current);
+    const { attempts, reviews } = masteryRef.current;
+    const urgent = urgentHomework({ semester, today, nowLocal: nowLocal(), attempts, reviews, doneTaskIds: doneTasks(records), blockerSkillIds: [], reading: readingOf(records) });
+    if (q && !ids.some((id) => urgent.has(id))) return;
+    onNewQuest({});
+    const titles = semester.assignments.filter((a) => ids.includes(a.id)).map((a) => a.title);
+    const text = `${titles.join(" and ") || "The sheet"} ${titles.length > 1 ? "are" : "is"} in, so today's quest is being planned ${q ? "again " : ""}now. It shows on Today in a minute.`;
+    saveMessages((ms) => [...ms, { id: uid(), role: "assistant", text, createdAt: Date.now(), checkin: true }]);
+  };
 
   const desk = (): Desk | null => (draftRef.current && profileRef.current ? { draft: draftRef.current, profile: profileRef.current } : null);
   const ready = !!env && !!draft && !!profile && draft.status === "active";

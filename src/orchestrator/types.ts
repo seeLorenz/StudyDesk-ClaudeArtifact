@@ -93,6 +93,10 @@ export type Job = JobRequest & {
   startedAt: number;
   /** Skills and homework per course when the job started, to report what changed. */
   before: Record<string, { skills: number; assignments: number; keyDates: number }>;
+  /** Deadlines of its courses whose sheet StudyDesk didn't have when the job started. */
+  waiting?: Array<{ id: string; dueAt: string }>;
+  /** Homework whose sheet arrived with this job (set when it ends), so today can be planned again. */
+  sheets?: string[];
   /** "queued" while another job still reads one of its courses. */
   status: "queued" | "running" | "done" | "failed";
   finishedAt: number | null;

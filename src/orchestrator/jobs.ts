@@ -66,7 +66,8 @@ export function startJob(
   const queued = ids.some((id) => busy(draft, id) || running.some((j) => (j.status === "running" || j.status === "queued") && j.courseIds.includes(id)));
   if (!queued) draft = launch(draft, ids);
   const before = Object.fromEntries(ids.map((id) => [id, counts(desk.draft, id)]));
-  const job: Job = { id: `job_${uid()}`, kind: input.kind, courseIds: ids, studentWords: words, uploadIds, startedAt: now, before, status: queued ? "queued" : "running", finishedAt: null, result: [] };
+  const waiting = ids.flatMap((id) => (desk.draft.results[id]?.assignments ?? []).filter((a) => !a.tasks.length).map((a) => ({ id: a.id, dueAt: a.dueAt })));
+  const job: Job = { id: `job_${uid()}`, kind: input.kind, courseIds: ids, studentWords: words, uploadIds, startedAt: now, before, waiting, status: queued ? "queued" : "running", finishedAt: null, result: [] };
   return {
     ok: true,
     desk: { ...desk, draft: { ...draft, updatedAt: now } },
@@ -100,7 +101,9 @@ export function advanceJobs(draft0: SemesterDraft, jobs: Job[], now = Date.now()
       return `${c.name}: ${parts.length ? parts.join(", ") : "read again, nothing new to count"}${qs}`;
     });
     changed = true;
-    return { ...j, status: failed.length === cs.length ? ("failed" as const) : ("done" as const), finishedAt: now, result };
+    // A sheet arrived: the deadline it was waiting for now has tasks (a re-read may rename it, so the due time counts too).
+    const sheets = j.courseIds.flatMap((id) => (draft.results[id]?.assignments ?? []).filter((a) => a.tasks.length && j.waiting?.some((w) => w.id === a.id || w.dueAt === a.dueAt)).map((a) => a.id));
+    return { ...j, status: failed.length === cs.length ? ("failed" as const) : ("done" as const), finishedAt: now, result, ...(sheets.length && { sheets }) };
   });
   // Queued jobs start once none of their courses is still being read.
   const out = next.map((j) => {

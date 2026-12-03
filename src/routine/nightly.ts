@@ -22,7 +22,7 @@ import type { Turn } from "../platform/claude";
 import { emptyProgress, handIn, ungraded } from "../quests/handin";
 import { addAnki, deckSizes } from "../quests/anki";
 import { readingOf } from "../quests/reading";
-import { carriedOver, doneTasks, formatDue, planQuest, recentBlockers, recentFeel, weekdayOf } from "../quests/plan";
+import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, weekdayOf } from "../quests/plan";
 import type { QuestRecord, Semester } from "../quests/types";
 import { claudeWriter, writeQuest } from "../quests/write";
 import { QUEST_CONFIG } from "../quests/config";
@@ -365,7 +365,7 @@ async function organize(input: NightInput, desk: Desk, org: OrgState, mastery: M
 
 /** Claude picks when to do tomorrow's quest; the plan goes into the calendar when the page or the calendar task can reach it. */
 async function studyTimes(input: NightInput, semester: Semester, quest: QuestRecord["quest"], d: DeferredAsk, log: string[]) {
-  const courseName = semester.courses.find((c) => c.id === quest.courseId)?.name ?? "Quest";
+  const courseName = questCourseNames(semester, quest) || "Quest";
   try {
     const times = await pickTimes(d.ask("Picking tomorrow's study times for the calendar"), {
       quest,
@@ -458,14 +458,14 @@ async function writeTomorrow(semester: Semester | null, calendar: CalendarAhead 
   addAnki(res.quest, records, semester);
   const carried = carriedOver(records, res.quest);
   if (carried.length) res.quest.notes.unshift(`Carried over from ${weekdayName(carried[0].from)}, when the quest wasn't finished: ${carried.map((c) => c.label).join(", ")}.`);
-  const course = semester.courses.find((c) => c.id === res.quest.courseId);
-  const writer = claudeWriter(semester, res.quest, knownIds, d.ask(`Writing tomorrow's quest (${course?.name ?? "quest"}, ${weekdayName(tomorrow)})`));
+  const names = questCourseNames(semester, res.quest) || "quest";
+  const writer = claudeWriter(semester, res.quest, knownIds, d.ask(`Writing tomorrow's quest (${names}, ${weekdayName(tomorrow)})`));
   try {
     // Every part at once: each call that still needs an answer is listed in one go.
     const quest = await writeQuest(res.quest, writer, undefined, { concurrency: res.quest.parts.length });
     out.record = { quest, progress: emptyProgress(quest.id) };
     const minutes = quest.plannedMinutes;
-    log.push(`Wrote tomorrow's quest: ${course?.name ?? "quest"}, ${quest.parts.length} ${quest.parts.length === 1 ? "part" : "parts"}, about ${minutes} min. ${sizedBy(semester, calendar, calendarBusyMinutes, now)}`);
+    log.push(`Wrote tomorrow's quest: ${names}, ${quest.parts.length} ${quest.parts.length === 1 ? "part" : "parts"}, about ${minutes} min. ${sizedBy(semester, calendar, calendarBusyMinutes, now)}`);
   } catch (e) {
     if (isPending(e)) out.pending = true;
     else log.push(`Tomorrow's quest couldn't be written (${(e as Error)?.message ?? String(e)}). StudyDesk writes it when you open it.`);

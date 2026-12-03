@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { planQuest, type PlanInput, doneTasks, recentBlockers, formatDue, busyMinutes } from "../src/quests/plan";
+import { planQuest, type PlanInput, doneTasks, recentBlockers, formatDue, busyMinutes, urgentHomework, questCourseNames } from "../src/quests/plan";
 import { parseCards, parseSections, writeQuest, QuestIncomplete, claudeWriter, type Ask } from "../src/quests/write";
 import { handIn, lockedParts, gateFailed, emptyProgress, isFinished, ungraded, allHandedIn, dismissParts } from "../src/quests/handin";
 import { sampleSemester, sampleWriter, sampleGradingAsk, SAMPLE_SKILLS } from "../src/quests/seed";
 import { addDays } from "../src/mastery/days";
+import { expectedMinutes, slownessFactor } from "../src/mastery/timing";
 import type { Attempt } from "../src/mastery/types";
 import type { ProblemPart, Quest } from "../src/quests/types";
 import { addAnki, ankiDeck, deckSizes } from "../src/quests/anki";
@@ -153,6 +154,121 @@ describe("exams shape the quest", () => {
     const q = plan({ semester: { ...sem, courses: [empty, ...sem.courses], assignments: [] } });
     expect(q.courseId).toBe("calc");
     expect(planQuest({ ...base, semester: { ...sem, courses: [empty, ...sem.courses], assignments: [] }, courseId: "orient" }).kind).toBe("nothing_to_do");
+  });
+});
+
+describe("mixed days", () => {
+  const lin = { ...sem.courses[0], id: "lin", name: "Linear algebra" };
+  const linSkill = { ...sem.skills[0], id: "sk_lin", name: "Solve a linear system", courseId: "lin", topicId: "t_fund", prereqSkillIds: [], isFundamental: false };
+  const task = (n: number) => ({ id: `la-${n}`, label: `${n}`, skillId: "sk_lin", prompt: "Solve it.", maxPoints: 1 });
+  const withLin = (dueIn: number | null, tasks = 1, studyGoal = sem.studyGoal) => ({
+    ...sem,
+    studyGoal,
+    courses: [...sem.courses, lin],
+    skills: [...sem.skills, linSkill],
+    assignments: [...sem.assignments, ...(dueIn === null ? [] : [{ id: "la", courseId: "lin", title: "LA sheet", dueAt: `${addDays(TUE, dueIn)}T10:00`, tasks: Array.from({ length: tasks }, (_, i) => task(i + 1)) }])],
+  });
+  const linParts = (q: Quest) => q.parts.filter((p) => p.kind !== "learn" && p.courseId === "lin") as ProblemPart[];
+
+  it("keeps the main block, and gives the rest of the day to another course's homework before new skills", () => {
+    const q = plan({ semester: withLin(3), budgetOverride: 150 });
+    expect(q.courseId).toBe("calc"); // Sheet 4 is due tomorrow
+    const la = linParts(q);
+    expect(la.some((p) => p.kind === "assignment" && p.title.startsWith("Linear algebra: LA sheet"))).toBe(true);
+    expect(q.notes.join(" ")).toContain("Also today, Linear algebra: LA sheet is due");
+    expect(questCourseNames(withLin(3), q)).toBe("Calculus 1 + Linear algebra");
+    // Ids stay unique across the blocks.
+    const ids = q.parts.flatMap((p) => (p.kind === "learn" ? [] : p.problems.map((x) => x.id)));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(q.parts.map((p) => p.id)).size).toBe(q.parts.length);
+  });
+
+  it("brings back another course's skills as a short review, and none in the main course's exam week", () => {
+    const solved: Attempt = { id: "a-lin", skillId: "sk_lin", questId: null, part: "practice", day: addDays(TUE, -1), verdict: "solved", points: 1, maxPoints: 1, hintsUsed: 0, sawWorkedExample: false, activeSeconds: 300, startedAt: 0, gradedAt: 1 };
+    // One 5-minute attempt makes the pace 5 min a day, so the slack check would pull Sheet 5 in too: it's done here.
+    const doneTaskIds = new Set(sem.assignments[1].tasks.map((t) => t.id));
+    const q = plan({ semester: withLin(null), attempts: [solved], doneTaskIds, budgetOverride: 150 });
+    const review = linParts(q);
+    expect(review.map((p) => p.problems.map((x) => x.skillId))).toEqual([["sk_lin"]]);
+    expect(review.reduce((m, p) => m + partMinutes(p), 0)).toBeLessThanOrEqual(150 * 0.25);
+    const exam = { ...withLin(null), keyDates: [{ courseId: "calc", date: addDays(TUE, 3), kind: "exam" as const, title: "Quiz 1", skillIds: [] }] };
+    expect(linParts(plan({ semester: exam, attempts: [solved], doneTaskIds, budgetOverride: 150 }))).toHaveLength(0);
+  });
+
+  it("writes each part for its own course", async () => {
+    const semester = { ...withLin(3), courses: [sem.courses[0], { ...lin, teachingLanguage: "German" }] };
+    const q = plan({ semester, budgetOverride: 150 });
+    const prompts: string[] = [];
+    const ask: Ask = async (turns) => (prompts.push(turns[0].content), "");
+    const writer = claudeWriter(semester, q, [], ask);
+    const la = linParts(q).find((p) => p.kind === "assignment")!;
+    await writer.assignment(q, la).catch(() => {});
+    expect(prompts[0]).toContain("Course: Linear algebra. Write in German");
+  });
+
+  it("a course the student picked keeps the whole day", () => {
+    expect(linParts(plan({ semester: withLin(3), budgetOverride: 150, courseId: "calc" }))).toHaveLength(0);
+  });
+
+  it("slack check: a later sheet can't wait when doing the earlier ones first would make it late", () => {
+    const due5 = (goal: number, tasks: number) => urgentHomework({ ...base, semester: withLin(5, tasks, sem.studyGoal.map(() => goal)) }).has("la");
+    expect(due5(210, 2)).toBe(false); // plenty of time: it waits its turn
+    expect(due5(40, 12)).toBe(true); // 12 tasks won't fit in 4 short days after Sheet 4
+    expect(urgentHomework({ ...base, semester: withLin(2) }).has("la")).toBe(true); // due within 2 days
+    // An exam would win the day, but the endangered sheet still gets its block.
+    const crowded = { ...withLin(5, 12, sem.studyGoal.map(() => 40)), keyDates: [{ courseId: "calc", date: addDays(TUE, 3), kind: "exam" as const, title: "Quiz 1", skillIds: [] }] };
+    const done = new Set(sem.assignments.flatMap((a) => a.tasks.map((t) => t.id)));
+    expect(linParts(plan({ semester: crowded, doneTaskIds: done, budgetOverride: 60 })).some((p) => p.kind === "assignment")).toBe(true);
+  });
+
+  // Review 2026-12-03: earliest deadline first must hold when the slack check pulls work in.
+  const sheets = (aDue: number, aTasks: number, bDue: number, bTasks: number, goal = 60) => ({
+    ...withLin(null, 1, sem.studyGoal.map(() => goal)),
+    assignments: [
+      { id: "A", courseId: "calc", title: "A", dueAt: `${addDays(TUE, aDue)}T10:00`, tasks: Array.from({ length: aTasks }, (_, i) => ({ ...sem.assignments[0].tasks[0], id: `A-${i}`, label: `${i + 1}` })) },
+      { id: "B", courseId: "lin", title: "B", dueAt: `${addDays(TUE, bDue)}T10:00`, tasks: Array.from({ length: bTasks }, (_, i) => task(i + 1)) },
+    ],
+  });
+  const firstFlag = (s: ReturnType<typeof sheets>, id: string) => {
+    for (let d = 0; d < 30; d++) if (urgentHomework({ ...base, semester: s, today: addDays(TUE, d), nowLocal: `${addDays(TUE, d)}T08:00` }).has(id)) return d;
+    return -1;
+  };
+
+  it("slack check: when a later sheet would be late, the earlier sheets before it can't wait either", () => {
+    // Find a B big enough to be pulled in while A alone fits.
+    let n = 1;
+    while (n < 200 && !urgentHomework({ ...base, semester: sheets(5, 3, 6, n) }).has("B")) n++;
+    const u = urgentHomework({ ...base, semester: sheets(5, 3, 6, n) });
+    expect(u.has("B")).toBe(true);
+    expect(u.has("A")).toBe(true); // A is due first, so it's worked first
+  });
+
+  it("slack check: a sheet is flagged while starting today still finishes it, not once it's already late", () => {
+    // One sheet, nothing else. The day it's first flagged, the study days left before it's due must still hold its work:
+    // a flag that comes only when it can't be finished any more is too late.
+    const one = (n: number) => ({ ...sheets(20, 0, 20, n), assignments: sheets(20, 0, 20, n).assignments.filter((a) => a.id === "B") });
+    const perDay = (d: number) => {
+      const r = planQuest({ ...base, semester: { ...one(1), assignments: [] }, today: addDays(TUE, d), nowLocal: `${addDays(TUE, d)}T08:00` });
+      return r.kind === "quest" ? r.quest.budgetMinutes : 0;
+    };
+    const perTask = expectedMinutes(linSkill, [], slownessFactor(one(1).skills, []));
+    for (const n of [20, 40, 60]) {
+      const d = firstFlag(one(n), "B");
+      expect(d).toBeGreaterThanOrEqual(0);
+      let left = 0;
+      for (let k = d; k < 20; k++) left += perDay(k);
+      expect(n * perTask).toBeLessThanOrEqual(left);
+    }
+  });
+
+  it("another course's later sheet doesn't take time from the main course's earlier sheet", () => {
+    // Main: calc (Sheet 4 due tomorrow). Calc's next sheet is due in 5 days, Linear algebra's in 6.
+    const s = { ...withLin(6, 4), assignments: [sem.assignments[0], { ...sem.assignments[1], dueAt: `${addDays(TUE, 5)}T11:00` }, ...withLin(6, 4).assignments.filter((a) => a.id === "la")] };
+    for (const budget of [60, 90, 120, 150]) {
+      const q = plan({ semester: s, budgetOverride: budget });
+      const has = (id: string) => q.parts.some((p) => p.kind === "assignment" && p.assignmentId === id);
+      if (has("la")) expect(has(sem.assignments[1].id)).toBe(true);
+    }
   });
 });
 

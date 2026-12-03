@@ -8,6 +8,7 @@ import { openOnboardingStore } from "./onboardingStore";
 import { openOrchestratorStore } from "./orchestratorStore";
 import type { QuestStore } from "./questStore";
 import { studentTimeZone } from "./schedule";
+import { questCourseNames } from "../quests/plan";
 import { actionEntryPlan, applyWant, busyLines, calendarWant, pickTimes, planStep, studyEntries } from "../quests/times";
 import type { Day } from "../mastery/types";
 
@@ -23,7 +24,7 @@ export async function syncStudyEntries(qs: QuestStore, today: Day): Promise<void
   if (step === "pick" && rec) {
     // Today's calendar, read now: placing study time on a stale or empty read is how a block lands on a lecture.
     const [events, orch, profile] = await Promise.all([readCalendar(today, 1), openOrchestratorStore().then((o) => o.loadState()), openOnboardingStore().then((o) => o.loadProfile())]);
-    const courseName = semester?.courses.find((c) => c.id === rec.quest.courseId)?.name ?? "Quest";
+    const courseName = (semester && questCourseNames(semester, rec.quest)) || "Quest";
     const times = await pickTimes((t, o) => askClaude(t, { ...o, background: true }), {
       quest: rec.quest,
       courseName,

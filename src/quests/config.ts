@@ -4,6 +4,10 @@
 export const QUEST_CONFIG: {
   assignmentLookaheadDays: number;
   urgentWithinDays: number;
+  slackCheckDays: number;
+  maxCoursesPerDay: number;
+  mixedReviewShare: number;
+  minBlockMinutes: number;
   overBudgetTolerance: number;
   lesson: { readMinutes: number; problemShare: number };
   reading: { displayFormula: number; inlineFormula: number; startRate: number; minRate: number; maxRate: number; window: number; minSeconds: number };
@@ -20,6 +24,17 @@ export const QUEST_CONFIG: {
   assignmentLookaheadDays: 7,
   /** Homework due within this many days goes before reviews; later homework after them. */
   urgentWithinDays: 2,
+  /**
+   * The slack check looks this far ahead: homework that would be late if every earlier deadline
+   * is done first gets work today, even if it's due after the lookahead (plan.ts, urgentHomework).
+   */
+  slackCheckDays: 28,
+  /** A day's quest covers at most this many courses: the main block plus short blocks of others. */
+  maxCoursesPerDay: 3,
+  /** Other courses' spaced review (no homework due) takes at most this share of the day's budget. */
+  mixedReviewShare: 0.25,
+  /** Another course gets a block only if at least this many minutes are left (homework that can't wait always does). */
+  minBlockMinutes: 8,
   /** A quest may run this much over its budget rather than split a task group. */
   overBudgetTolerance: 0.1,
   /**

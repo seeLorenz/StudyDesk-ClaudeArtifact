@@ -252,6 +252,20 @@ describe("jobs", () => {
   it("refuses unknown courses", () => {
     expect(startJob(desk(), { kind: "remap", courses: ["Chemistry"], studentWords: "" }, []).ok).toBe(false);
   });
+
+  it("notices a sheet StudyDesk was waiting for, even when the re-read renames it", () => {
+    const d = desk();
+    d.draft.results.c1 = { ...result("c1"), assignments: [{ id: "kz", courseId: "c1", title: "Kreuzerl", dueAt: "2026-12-09T11:00", tasks: [] }] };
+    const r = startJob(d, { kind: "new_material", courses: ["c1"], studentWords: "" }, [], 100);
+    if (!r.ok) throw new Error();
+    const task = { id: "s9-1", label: "1", skillId: "c1-s1", prompt: "…", maxPoints: 1 };
+    const read = { ...r.desk.draft, courses: r.desk.draft.courses.map((c) => (c.id === "c1" ? { ...c, setupStatus: "ready" as const } : c)), results: { ...r.desk.draft.results, c1: { ...result("c1", 200), assignments: [{ id: "s9", courseId: "c1", title: "Sheet 9", dueAt: "2026-12-09T11:00", tasks: [task] }] } } };
+    expect(advanceJobs(read, [r.job], 300).jobs[0].sheets).toEqual(["s9"]);
+    // Nothing was waiting: no re-plan.
+    const plain = startJob(desk(), { kind: "new_material", courses: ["c1"], studentWords: "" }, [], 100);
+    if (!plain.ok) throw new Error();
+    expect(advanceJobs(read, [plain.job], 300).jobs[0].sheets).toBeUndefined();
+  });
 });
 
 describe("check-ins", () => {

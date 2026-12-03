@@ -6,7 +6,7 @@ import { passageNoteTurns } from "../chat/prompts";
 import { AnnotatedMarkdown } from "../notes/AnnotatedMarkdown";
 import { useSideNotes } from "../notes/useSideNotes";
 import { CONFIG } from "../mastery/config";
-import { toDay } from "../mastery/days";
+import { nowLocal, toDay } from "../mastery/days";
 import { answerSlip, GradingFailed } from "../mastery/grading";
 import { questBonus, replay } from "../mastery/replay";
 import { askClaude, claudeAvailable, errorCopy, type AskError } from "../platform/claude";
@@ -14,7 +14,7 @@ import { openMasteryStore, type MasteryData, type MasteryStore } from "../platfo
 import { openQuestStore, type QuestStore } from "../platform/questStore";
 import { QUEST_CONFIG, partMinutes } from "./config";
 import { allHandedIn, answerUnlocked, emptyProgress, emptyWork, handIn, isFinished, ungraded } from "./handin";
-import { carriedOver, doneTasks, formatDue, planQuest, recentBlockers, recentFeel, type PlanResult } from "./plan";
+import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, type PlanResult } from "./plan";
 import { ProblemCard, clock } from "./ProblemCard";
 import { sampleGradingAsk, sampleSemester, sampleWriter } from "./seed";
 import type { AnswerFile, ProblemPart, ProblemWork, Quest, QuestPart, QuestProgress, QuestRecord, Rating, Semester } from "./types";
@@ -80,10 +80,6 @@ async function applyNightlyGrades(qs: QuestStore, records: QuestRecord[], openQu
     await rs.deleteOutbox(box.id).catch(() => undefined);
   }
   return { records: out, applied: boxes.length };
-}
-
-function nowLocal(d = new Date()): string {
-  return `${toDay(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 function message(e: unknown): string {
@@ -483,7 +479,7 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
                 initial={data.reviewChats[review.record.quest.id] ?? newReviewChat(review.record.quest, review.mistakes)}
                 rules={reviewRules(
                   review.mistakes,
-                  data.semester.courses.find((c) => c.id === review.record.quest.courseId)?.name ?? "",
+                  questCourseNames(data.semester, review.record.quest),
                   data.semester.courses.find((c) => c.id === review.record.quest.courseId)?.teachingLanguage ?? "English",
                 )}
                 placeholder="Answer here, or paste a photo of your working"
@@ -582,7 +578,6 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
           <div className="overview">
             {archive.slice(0, archiveShown).map((r) => {
               const isOpen = openArchived === r.quest.id;
-              const course = data.semester.courses.find((c) => c.id === r.quest.courseId);
               const probs = r.quest.parts.flatMap((p) => (p.kind === "learn" ? [] : p.problems));
               const pts = probs.reduce((s, p) => s + (r.progress.work[p.id]?.points ?? 0), 0);
               const max = probs.reduce((s, p) => s + p.maxPoints, 0);
@@ -595,7 +590,7 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
                     </span>
                     <span className="ov-main">
                       <span className="ov-kind">
-                        {WEEKDAY(r.quest.date)} {r.quest.date.slice(5).replace("-", "/")} · {r.quest.parts.some((p) => p.kind !== "learn" && p.check) ? "Placement check" : course?.name}
+                        {WEEKDAY(r.quest.date)} {r.quest.date.slice(5).replace("-", "/")} · {r.quest.parts.some((p) => p.kind !== "learn" && p.check) ? "Placement check" : questCourseNames(data.semester, r.quest)}
                       </span>
                       <span className="ov-title">{r.quest.reason}</span>
                     </span>
@@ -696,6 +691,7 @@ function QuestView({ record, data, scroller, onRecord, onMastery, extra }: ViewP
 
   const skills = useMemo(() => new Map(semester.skills.map((s) => [s.id, s])), [semester]);
   const course = semester.courses.find((c) => c.id === quest.courseId);
+  const courseNames = questCourseNames(semester, quest);
   const deck = semester.questSettings?.anki ? ankiDeck(quest, data.records, semester) : null;
   const ask = live ? askClaude : sampleGradingAsk;
 
@@ -833,7 +829,7 @@ function QuestView({ record, data, scroller, onRecord, onMastery, extra }: ViewP
       const homework =
         b?.part.kind === "assignment" && !answerUnlocked(semester.assignments.find((a) => a.id === (b.part as ProblemPart).assignmentId), nowLocal());
       const context = `<quest>
-Course: ${course?.name ?? ""}. Why today's quest: ${quest.reason}
+Course: ${courseNames}. Why today's quest: ${quest.reason}
 The passage is in ${b?.label ?? "the quest"}:
 """
 ${b?.text ?? ""}
@@ -1202,7 +1198,7 @@ ${b?.text ?? ""}
     <div className="quest">
       <header className="quest-head">
         <p className="quest-kicker">
-          {WEEKDAY(quest.date)} · {quest.parts.some((p) => p.kind !== "learn" && p.check) ? "Placement check" : course?.name} · about {quest.plannedMinutes} min
+          {WEEKDAY(quest.date)} · {quest.parts.some((p) => p.kind !== "learn" && p.check) ? "Placement check" : courseNames} · about {quest.plannedMinutes} min
         </p>
         <h1>Today's quest</h1>
         <p className="quest-reason">
@@ -1221,7 +1217,7 @@ ${b?.text ?? ""}
             </button>
           ))}
         {dismissable && !everythingIn && (
-          <button type="button" className="link-btn" onClick={() => askDismiss(`today's quest (${course?.name}: ${quest.reason})`)}>
+          <button type="button" className="link-btn" onClick={() => askDismiss(`today's quest (${courseNames}: ${quest.reason})`)}>
             Dismiss quest
           </button>
         )}
