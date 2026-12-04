@@ -389,8 +389,15 @@ describe("points and the mistake review", () => {
     const m = questMistakes(q, progress, skills, sem.assignments, `${TUE}T09:00`);
     expect(m.map((x) => x.problem.id)).toEqual([check.problems[2].id, hw.problems[0].id]);
     expect(m[1].homeworkOpen).toBe(true);
-    expect(reviewRules(m, "Calculus 1", "English")).toContain("NEVER reveal it");
+    expect(reviewRules(m, "Calculus 1", () => "English")).toContain("NEVER reveal it");
     expect(newReviewChat(q, m).messages[0].text).toContain("Task 4.2a");
+    // Mixed day: a part from another course is discussed in that course's language; unknown language falls back.
+    const mixed = { ...q, parts: q.parts.map((p) => (p === hw ? { ...p, courseId: "physics" } : p)) };
+    const mm = questMistakes(mixed, progress, skills, sem.assignments, `${TUE}T09:00`);
+    expect(mm.map((x) => x.courseId)).toEqual([q.courseId, "physics"]);
+    const rules = reviewRules(mm, "Calculus 1 + Physics", (id) => (id === "physics" ? "" : "Deutsch"));
+    expect(rules).toContain("Language: Deutsch");
+    expect(rules).toContain("Language: the language the problem is written in");
   });
 });
 
