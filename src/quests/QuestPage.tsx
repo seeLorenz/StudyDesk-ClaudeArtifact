@@ -480,7 +480,7 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
                 rules={reviewRules(
                   review.mistakes,
                   questCourseNames(data.semester, review.record.quest),
-                  data.semester.courses.find((c) => c.id === review.record.quest.courseId)?.teachingLanguage ?? "English",
+                  (id) => data.semester.courses.find((c) => c.id === id)?.teachingLanguage ?? "",
                 )}
                 placeholder="Answer here, or paste a photo of your working"
                 save={async (chat) => {

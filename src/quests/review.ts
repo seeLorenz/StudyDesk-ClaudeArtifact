@@ -12,6 +12,8 @@ import { STYLE } from "./write";
 export type Mistake = {
   /** The attempt that went wrong; its review item tracks whether the mistake is resolved. */
   attemptId: string;
+  /** The course the problem belongs to (on a mixed day, not always the quest's main course). */
+  courseId: string;
   problem: QuestProblem;
   part: ProblemPart;
   skillName: string;
@@ -37,6 +39,7 @@ export function questMistakes(quest: Quest, progress: QuestProgress, skills: Map
       const a = part.kind === "assignment" ? assignments.find((x) => x.id === part.assignmentId) : undefined;
       out.push({
         attemptId: w.attemptId ?? "",
+        courseId: part.courseId ?? quest.courseId,
         problem: p,
         part,
         skillName: skills.get(p.skillId)?.name ?? "",
@@ -53,10 +56,12 @@ export function questMistakes(quest: Quest, progress: QuestProgress, skills: Map
 
 const name = (m: Mistake, _i: number) => (m.problem.label ? `Task ${m.problem.label} (${m.skillName})` : `${m.skillName} (practice problem)`);
 
-export function reviewRules(mistakes: Mistake[], courseName: string, language: string): string {
+/** `language` gives a course's teaching language ("" if unknown); each mistake is discussed in its own course's language. */
+export function reviewRules(mistakes: Mistake[], courseName: string, language: (courseId: string) => string): string {
   const list = mistakes
     .map(
       (m, i) => `### ${name(m, i)} [id: ${m.problem.id}]
+Language: ${language(m.courseId) || "the language the problem is written in"}
 Problem:
 """
 ${m.problem.prompt}
@@ -84,7 +89,7 @@ How to talk:
 - A mistake is only resolved when the student solves a fresh problem on the same idea completely on their own. Understanding the explanation, agreeing, or fixing their old answer with your help is NOT enough. So when their reasoning is fixed, give ONE fresh check problem (new numbers or a slightly different setup, 2 to 5 minutes) and let them solve it alone. Don't give any step of that problem; if they ask for help or you end up giving a step, help them, then give another fresh check problem. Judge their full solution honestly: right method AND right result. A small input error in an otherwise correct solution may pass; a logic error never passes. End that judging message with the marker [[check:passed:ID]] if it is essentially right, or [[check:failed:ID]] if not (ID is the mistake's id shown below; then explain the gap and offer another try). Use the marker only when judging a check question. After a pass, move on to the next mistake.
 - For real homework that isn't handed in yet: hints and principles only, never the answer or a finished step.
 - After the last mistake, give a 2 to 4 point summary of what to remember.
-- Be honest and warm; no empty praise. Write in ${language} unless the student writes in another language.
+- Be honest and warm; no empty praise. Talk about each mistake in the language listed with it, unless the student writes in another language.
 
 ${STYLE}
 
