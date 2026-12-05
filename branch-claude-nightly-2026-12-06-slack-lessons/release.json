@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-06-slack-lessons",
+  "branch": "claude/nightly-2026-12-06-slack-lessons",
+  "notes": "Slack check: count the lessons a sheet's new skills need",
+  "dataVersion": 1,
+  "builtAt": "2026-12-05T23:50:46.339Z",
+  "commit": "cc6867e7e652c0ad2917d03e9183d994bc5d55ee"
+}
