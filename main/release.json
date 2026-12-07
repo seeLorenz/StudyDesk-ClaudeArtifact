@@ -1,8 +1,8 @@
 {
   "version": "main",
   "branch": "main",
-  "notes": "Merge pull request #78 from seeLorenz/claude/nightly-2026-12-02-surface-actions",
+  "notes": "Merge pull request #82 from seeLorenz/claude/nightly-2026-12-04-missing-sheet-blocks",
   "dataVersion": 1,
-  "builtAt": "2026-12-03T21:32:22.498Z",
-  "commit": "2751c9522c1f2b325eab0763aad55b648ac17c2c"
+  "builtAt": "2026-12-07T09:35:58.389Z",
+  "commit": "55b684902c24a37799ed2b62b7cc0021e06527e6"
 }
