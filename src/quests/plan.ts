@@ -195,7 +195,8 @@ function mix(input: PlanInput, full: Quest): Quest {
   const examWeek = examsSoon(semester, today).some((k) => k.courseId === mainId);
   const urgent = urgentHomework(input);
   const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
-  const homework = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, undefined, QUEST_CONFIG.slackCheckDays).filter((a) => urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead);
+  // Only sheets StudyDesk has: a deadline whose sheet isn't in yet gives no work, so it holds nothing back here.
+  const homework = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, undefined, QUEST_CONFIG.slackCheckDays).filter((a) => a.tasks.length && (urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead));
   const due = (id: string) => homework.find((a) => a.courseId === id)?.dueAt ?? "~";
   // Earliest deadline first: another course's sheet that can wait, due after the main course's next one, waits for it.
   const mainNext = homework.find((a) => a.courseId === mainId && !urgent.has(a.id))?.dueAt ?? "~";
