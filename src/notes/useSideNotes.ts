@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Note } from "../chat/types";
 import { markLast, uid } from "../chat/types";
-import type { PendingAttachment } from "../lib/files";
+import { attachmentImages, storedAttachment, type PendingAttachment } from "../lib/files";
 import type { Anchor } from "../lib/highlight";
 import { askClaude, errorCopy, type AskError, type Turn } from "../platform/claude";
+import { withImages } from "../chat/prompts";
 import { tutorTools } from "../orchestrator/passOn";
 import type { NoteEntry, NoteHandlers } from "./AnnotatedMarkdown";
 
@@ -19,9 +20,6 @@ type Options = {
   /** Called after a change worth saving right away. */
   onSettled?: () => void;
 };
-
-const stored = (files: PendingAttachment[]) => files.map(({ id, name, kind, text, thumb }) => ({ id, name, kind, text, thumb }));
-const blobs = (files: PendingAttachment[]) => files.filter((a) => a.kind === "image" && a.blob).map((a) => a.blob!);
 
 export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) {
   const [busyNoteId, setBusyNoteId] = useState<string | null>(null);
@@ -44,14 +42,15 @@ export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) 
   );
 
   const run = useCallback(
-    async (noteId: string, note: Note, images: Blob[]) => {
+    async (noteId: string, note: Note, files: PendingAttachment[]) => {
       ctl.current?.abort();
       const c = new AbortController();
       ctl.current = c;
       setBusyNoteId(noteId);
       try {
         const tools = await tutorTools("a side note", (line) => patch(noteId, (n) => markLast(n, line)));
-        const answer = await askClaude(turnsRef.current(note), { signal: c.signal, images, tools, onText: (t) => setLast(noteId, { text: t }) });
+        const { turns, images } = withImages(turnsRef.current(note), attachmentImages(files));
+        const answer = await askClaude(turns, { signal: c.signal, images, tools, onText: (t) => setLast(noteId, { text: t }) });
         setLast(noteId, { text: answer });
       } catch (e) {
         const err = e as AskError;
@@ -78,11 +77,11 @@ export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) 
         ...(anchor.context ? { context: anchor.context } : {}),
         collapsed: false,
         createdAt: Date.now(),
-        turns: [{ role: "user", text: question || "Explain this passage.", attachments: stored(files) }, { role: "assistant", text: "" }],
+        turns: [{ role: "user", text: question || "Explain this passage.", attachments: files.map(storedAttachment) }, { role: "assistant", text: "" }],
       };
       // Asking about a new passage tucks the other open notes of that block away.
       setNotes((all) => [...all.map((n) => (n.messageId === blockId ? { ...n, collapsed: true } : n)), note]);
-      void run(note.id, note, blobs(files));
+      void run(note.id, note, files);
     },
     [run, setNotes],
   );
@@ -94,10 +93,10 @@ export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) 
       const next: Note = {
         ...n,
         collapsed: false,
-        turns: [...n.turns, { role: "user", text: question, attachments: stored(files) }, { role: "assistant", text: "" }],
+        turns: [...n.turns, { role: "user", text: question, attachments: files.map(storedAttachment) }, { role: "assistant", text: "" }],
       };
       patch(noteId, () => next);
-      void run(noteId, next, blobs(files));
+      void run(noteId, next, files);
     },
     [patch, run],
   );

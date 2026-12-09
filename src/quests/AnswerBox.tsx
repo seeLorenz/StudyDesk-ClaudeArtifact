@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FileIcon } from "../chat/FileIcon";
-import { readAttachment } from "../lib/files";
+import { attachmentImages, readAttachment } from "../lib/files";
+import { uid } from "../chat/types";
 import type { AnswerFile } from "./types";
 
 // The answer box of one quest problem. Like every input in StudyDesk it takes
@@ -35,8 +36,10 @@ export function AnswerBox({ id, text, files, disabled, onText, onAddFile, onRemo
           setError(a.error ?? "That file couldn't be read.");
           return;
         }
-        setError(null);
+        setError(a.moreFigurePages?.length ? `${a.name}: only pages ${a.figurePages!.join(", ")} go with your answer as pictures. Add photos of pages ${a.moreFigurePages.join(", ")} too.` : null);
         onAddFile({ id: a.id, name: a.name, kind: a.kind, text: a.text, thumb: a.thumb }, a.blob);
+        // A PDF's pages with drawings or handwriting are graded like photos of the work.
+        if (a.kind === "pdf") for (const p of attachmentImages([a])) onAddFile({ id: uid(), name: p.label, kind: "image" }, p.image);
       });
     }
   };

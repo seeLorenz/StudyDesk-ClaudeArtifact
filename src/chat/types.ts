@@ -9,6 +9,9 @@ export type Attachment = {
   text?: string;
   /** Small JPEG data URL preview for images. */
   thumb?: string;
+  /** PDFs: the pages sent to Claude as pictures with this message, and other pages with figures that weren't. */
+  figurePages?: number[];
+  moreFigurePages?: number[];
 };
 
 export type Message = {
