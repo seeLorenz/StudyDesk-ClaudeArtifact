@@ -1,5 +1,6 @@
 import { Marked } from "marked";
 import markedKatex from "marked-katex-extension";
+import katex from "katex";
 import DOMPurify from "dompurify";
 import { WISH_URL } from "../agents/capabilities";
 import { applyMathFixes } from "./mathFix";
@@ -8,7 +9,25 @@ import "katex/dist/katex.min.css";
 const md = new Marked({ gfm: true, breaks: false });
 // nonStandard lets $x$ work without spaces around it (supported at runtime, missing from the types).
 // A formula that still fails shows its source in the normal text colour, not alarm red.
-md.use(markedKatex({ throwOnError: false, nonStandard: true, output: "htmlAndMathml", errorColor: "inherit" } as Parameters<typeof markedKatex>[0]));
+const katexOpts = { throwOnError: false, output: "htmlAndMathml", errorColor: "inherit" } as const;
+md.use(markedKatex({ ...katexOpts, nonStandard: true } as Parameters<typeof markedKatex>[0]));
+// The extension reads $$ math over several lines only with $$ alone on its own lines. Written any
+// other way (e.g. "$$\begin{aligned} a \\ b \end{aligned}$$" in a sentence), it used to show as
+// text with \\ and \, eaten as Markdown escapes. This reads it as display math wherever it stands.
+md.use({
+  extensions: [
+    {
+      name: "displayMathAnywhere",
+      level: "inline",
+      start: (src: string) => src.indexOf("$$"),
+      tokenizer: (src: string) => {
+        const m = /^\$\$((?:\\[\s\S]|[^\\$])+?)\$\$/.exec(src);
+        return m?.[1].includes("\n") ? { type: "displayMathAnywhere", raw: m[0], text: m[1].trim() } : undefined;
+      },
+      renderer: (t) => katex.renderToString(t.text as string, { ...katexOpts, displayMode: true }),
+    },
+  ],
+});
 
 // A ```graph block becomes an empty box that graphView.ts draws into (design/graphs.md).
 const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
