@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-10-display-math",
+  "branch": "claude/nightly-2026-12-10-display-math",
+  "notes": "Render display maths wherever Claude puts its $$",
+  "dataVersion": 1,
+  "builtAt": "2026-12-09T23:51:28.778Z",
+  "commit": "8e0941e7238074e8332961f65d4bec12cbd0ffcb"
+}
