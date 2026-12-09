@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-project-thread-2he9zs",
+  "branch": "claude/project-thread-2he9zs",
+  "notes": "Send the PDF pages with figures to Claude as pictures",
+  "dataVersion": 1,
+  "builtAt": "2026-12-09T18:49:55.729Z",
+  "commit": "d0ea2a65a8b2f0a057245fc9ce5ff9fede7eeaab"
+}
