@@ -134,14 +134,21 @@ function dayBudget(input: PlanInput, day: Day) {
 /**
  * Homework that needs work today. Homework is done one sheet at a time, earliest deadline first, so a
  * later sheet normally waits its turn. It can't wait when it's due within a couple of days, or when
- * the slack check says waiting would make it late: the expected time of its open tasks plus every
- * earlier sheet's is more than the study time from tomorrow to the day before it's due. Then the
- * earlier sheets can't wait either, since they come first.
+ * the slack check says waiting would make it late: the expected time of its open tasks, and of the
+ * lessons and checks they bring (as addHomework plans them, each skill once), plus every earlier
+ * sheet's is more than the study time from tomorrow to the day before it's due. Then the earlier
+ * sheets can't wait either, since they come first.
  */
 export function urgentHomework(input: PlanInput): Set<string> {
   const { semester, today, attempts } = input;
+  applyQuestSettings(semester.questSettings); // the student's lesson length, also when Organize asks
   const byId = new Map(semester.skills.map((s) => [s.id, s]));
   const slowness = slownessFactor(semester.skills, attempts);
+  const { states } = replay(semester.skills, attempts, input.reviews);
+  const exp = (s: Skill) => expectedMinutes(s, attempts, slowness);
+  // A lesson: reading (none for a skill with an Anki deck: it becomes a test) and a short problem.
+  const lesson = (s: Skill) => (input.deckSizes?.get(s.id) ? 0 : QUEST_CONFIG.lesson.readMinutes) + exp(s) * QUEST_CONFIG.lesson.problemShare;
+  const taught = new Set<string>();
   const out = new Set<string>();
   const earlier: string[] = [];
   let need = 0;
@@ -152,7 +159,15 @@ export function urgentHomework(input: PlanInput): Set<string> {
     for (; day < due; day = addDays(day, 1)) free += dayBudget(input, day).budgetMinutes;
     for (const t of openTasks(a, input.doneTaskIds)) {
       const sk = byId.get(t.skillId);
-      if (sk) need += expectedMinutes(sk, attempts, slowness);
+      if (!sk) continue;
+      need += exp(sk);
+      // Unknown prerequisites: a fundamental gets a quick check, any other a lesson; then the task's own lesson.
+      for (const id of [...sk.prereqSkillIds, sk.id]) {
+        const p = byId.get(id);
+        if (!p || taught.has(id) || !needsTeaching(states.get(id))) continue;
+        taught.add(id);
+        need += id !== sk.id && p.isFundamental ? exp(p) : lesson(p);
+      }
     }
     earlier.push(a.id);
     if (need > free) earlier.forEach((id) => out.add(id));

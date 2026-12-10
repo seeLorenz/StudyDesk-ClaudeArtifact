@@ -261,6 +261,32 @@ describe("mixed days", () => {
     }
   });
 
+  // Review 2026-12-05: the slack check counted task time only, while each task on a skill the student hasn't
+  // learned also brings its lesson. A sheet of new skills was flagged only once the days left couldn't hold it.
+  it("slack check: counts the lessons a sheet's new skills need, each skill once", () => {
+    const skill = (i: number) => ({ ...linSkill, id: `sk_lin${i}` });
+    const one = (n: number, distinct: boolean) => ({
+      ...sheets(20, 0, 20, n),
+      skills: [...sem.skills, ...Array.from({ length: n }, (_, i) => skill(i))],
+      assignments: sheets(20, 0, 20, n).assignments.filter((a) => a.id === "B").map((a) => ({ ...a, tasks: a.tasks.map((t, i) => ({ ...t, skillId: distinct ? `sk_lin${i}` : "sk_lin0" })) })),
+    });
+    const perDay = (d: number) => {
+      const r = planQuest({ ...base, semester: { ...one(1, true), assignments: [] }, today: addDays(TUE, d), nowLocal: `${addDays(TUE, d)}T08:00` });
+      return r.kind === "quest" ? r.quest.budgetMinutes : 0;
+    };
+    const perTask = expectedMinutes(linSkill, [], slownessFactor(one(1, true).skills, []));
+    const lesson = 4 + perTask * 0.5; // lessonMinutes 4 in this semester's settings
+    for (const n of [10, 20]) {
+      const d = firstFlag(one(n, true), "B");
+      expect(d).toBeGreaterThanOrEqual(0);
+      let left = 0;
+      for (let k = d; k < 20; k++) left += perDay(k);
+      expect(n * (perTask + lesson)).toBeLessThanOrEqual(left);
+      // The same tasks on one skill need one lesson, so that sheet can wait longer.
+      expect(firstFlag(one(n, false), "B")).toBeGreaterThan(d);
+    }
+  });
+
   it("another course's later sheet doesn't take time from the main course's earlier sheet", () => {
     // Main: calc (Sheet 4 due tomorrow). Calc's next sheet is due in 5 days, Linear algebra's in 6.
     const s = { ...withLin(6, 4), assignments: [sem.assignments[0], { ...sem.assignments[1], dueAt: `${addDays(TUE, 5)}T11:00` }, ...withLin(6, 4).assignments.filter((a) => a.id === "la")] };
