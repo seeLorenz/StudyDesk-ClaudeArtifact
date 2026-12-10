@@ -2364,8 +2364,13 @@ function dayBudget(input, day) {
 }
 function urgentHomework(input) {
   const { semester, today, attempts } = input;
+  applyQuestSettings(semester.questSettings);
   const byId = new Map(semester.skills.map((s) => [s.id, s]));
   const slowness = slownessFactor(semester.skills, attempts);
+  const { states } = replay(semester.skills, attempts, input.reviews);
+  const exp = (s) => expectedMinutes(s, attempts, slowness);
+  const lesson = (s) => (input.deckSizes?.get(s.id) ? 0 : QUEST_CONFIG.lesson.readMinutes) + exp(s) * QUEST_CONFIG.lesson.problemShare;
+  const taught = /* @__PURE__ */ new Set();
   const out = /* @__PURE__ */ new Set();
   const earlier = [];
   let need = 0;
@@ -2376,7 +2381,14 @@ function urgentHomework(input) {
     for (; day < due; day = addDays(day, 1)) free += dayBudget(input, day).budgetMinutes;
     for (const t of openTasks(a, input.doneTaskIds)) {
       const sk = byId.get(t.skillId);
-      if (sk) need += expectedMinutes(sk, attempts, slowness);
+      if (!sk) continue;
+      need += exp(sk);
+      for (const id of [...sk.prereqSkillIds, sk.id]) {
+        const p = byId.get(id);
+        if (!p || taught.has(id) || !needsTeaching(states.get(id))) continue;
+        taught.add(id);
+        need += id !== sk.id && p.isFundamental ? exp(p) : lesson(p);
+      }
     }
     earlier.push(a.id);
     if (need > free) earlier.forEach((id) => out.add(id));

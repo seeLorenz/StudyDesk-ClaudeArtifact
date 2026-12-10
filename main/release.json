@@ -1,8 +1,8 @@
 {
   "version": "main",
   "branch": "main",
-  "notes": "Merge pull request #86 from seeLorenz/claude/nightly-2026-12-10-display-math",
+  "notes": "Merge pull request #85 from seeLorenz/claude/project-thread-2he9zs",
   "dataVersion": 1,
-  "builtAt": "2026-12-10T11:39:25.416Z",
-  "commit": "ca2936bf9595966ea32cdd1ea8cf69ab559ea7de"
+  "builtAt": "2026-12-10T11:41:12.425Z",
+  "commit": "ff4612a16fc6d8f60ea6a8ce68d1e96ccd9b37de"
 }
