@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-11-selection-menu",
+  "branch": "claude/nightly-2026-12-11-selection-menu",
+  "notes": "Open the selection menu below the passage so claude.ai's Comment bubble can't cover it",
+  "dataVersion": 1,
+  "builtAt": "2026-12-10T23:49:38.654Z",
+  "commit": "67eb0e50653c5a0d17c5cdb9e30a2d4b08fe554c"
+}
