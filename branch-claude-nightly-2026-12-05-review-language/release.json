@@ -1,8 +1,0 @@
-{
-  "version": "branch-claude-nightly-2026-12-05-review-language",
-  "branch": "claude/nightly-2026-12-05-review-language",
-  "notes": "Mistake review: discuss each mistake in its own course's language",
-  "dataVersion": 1,
-  "builtAt": "2026-12-04T23:49:10.208Z",
-  "commit": "ad9e6dc6fc897165c4a52d078e5afd912de5be5c"
-}
