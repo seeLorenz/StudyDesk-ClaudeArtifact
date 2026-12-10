@@ -1,5 +1,6 @@
-import type { Chat, Message, Note } from "./types";
+import type { Attachment, Chat, Message, Note } from "./types";
 import type { Turn } from "../platform/claude";
+import type { LabeledImage } from "../lib/files";
 import { GRAPH_RULE } from "../lib/graph";
 
 /** Every tutor prompt (chat, review, side notes) carries this, so it never claims a change it didn't make. */
@@ -24,11 +25,27 @@ ${GRAPH_RULE}`;
 
 const MAX_PROMPT_CHARS = 180_000;
 
+const pageList = (ps: number[]) => `${ps.length === 1 ? "page" : "pages"} ${ps.join(", ")}`;
+
+/** Tells Claude which PDF pages it was shown as pictures, so it never guesses a figure it didn't see. Pure. */
+export function figureNote(a: Attachment): string {
+  if (!a.figurePages?.length) return "";
+  const more = a.moreFigurePages?.length ? ` ${pageList(a.moreFigurePages)} also have figures but weren't attached: if you need one, ask the student for a screenshot of it.` : "";
+  return `\n(${pageList(a.figurePages)} of this file ${a.figurePages.length === 1 ? "has a figure" : "have figures"}: they're attached as images when the list of attached images names them. If it doesn't, you can't see them: never guess what they show; ask the student to send the page again.${more})`;
+}
+
+/** Adds the list of attached images, this message's first, to the last turn, and splits the images for askClaude. Pure. */
+export function withImages(turns: Turn[], now: LabeledImage[], earlier: LabeledImage[] = []): { turns: Turn[]; images: Blob[]; earlierImages: Blob[] } {
+  const list = [...now.map((i) => `${i.label} (this message)`), ...earlier.map((i) => `${i.label} (sent earlier)`)];
+  const out = list.length ? turns.map((t, i) => (i === turns.length - 1 ? { ...t, content: `${t.content}\n\nAttached images, in order:\n${list.map((l, k) => `${k + 1}. ${l}`).join("\n")}` } : t)) : turns;
+  return { turns: out, images: now.map((i) => i.image), earlierImages: earlier.map((i) => i.image) };
+}
+
 export function messageContent(m: Message): string {
   let out = m.text;
   for (const a of m.attachments ?? []) {
     if (a.kind === "image") out += `\n\n[Image attached: ${a.name}]`;
-    else if (a.text) out += `\n\n<file name="${a.name}">\n${a.text}\n</file>`;
+    else if (a.text || a.figurePages?.length) out += `\n\n<file name="${a.name}">\n${a.text ?? "(a scan: no text)"}${figureNote(a)}\n</file>`;
   }
   return out.trim() || "(empty message)";
 }

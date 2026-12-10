@@ -11,7 +11,7 @@ import type { IntakeReport, Upload, ZipRecord } from "../onboarding/types";
 import type { StorageUsage, UploadContent } from "../platform/onboardingStore";
 import { compressImage, dataUrlToBlob } from "../quests/images";
 import type { PendingAttachment } from "./files";
-import { readPdf } from "./files";
+import { FIGURE_PAGES, readPdf, type PdfRead } from "./files";
 import { heicToJpeg, isHeic, jpegName } from "./heic";
 import { breathe, buildOutline, classify, selectPart, walkZip, zipEntries, type FileClass, type IntakeFile, type ZipEntry } from "./intake";
 import { officeText } from "./office";
@@ -55,10 +55,14 @@ export function originalType(name: string, cls: FileClass): string | null {
 
 const clip = (t: string) => (t.length > MAX_FILE_CHARS ? t.slice(0, MAX_FILE_CHARS) : t);
 
-type One = { upload: Upload; content: UploadContent | null; image: Blob | null; problem?: string };
+type One = { upload: Upload; content: UploadContent | null; image: Blob | null; problem?: string; pdf?: PdfRead };
 
-/** Keeps one file: its readable content and outline in the student's data, the original in the file store. */
-async function keepOne(f: IntakeFile, zipId: string | null, store: KeepStore, now: number, room: Room = null): Promise<One> {
+/**
+ * Keeps one file: its readable content and outline in the student's data, the
+ * original in the file store. A PDF also brings up to `figures` of its figure
+ * pages as pictures, for this turn only.
+ */
+async function keepOne(f: IntakeFile, zipId: string | null, store: KeepStore, now: number, room: Room = null, figures = 0): Promise<One> {
   // An iPhone photo is kept as a JPEG: Claude and the file store can't take HEIC (src/lib/heic.ts).
   if (f.cls === "image" && f.blob && isHeic(f.name)) {
     const jpeg = await heicToJpeg(f.blob);
@@ -100,14 +104,15 @@ async function keepOne(f: IntakeFile, zipId: string | null, store: KeepStore, no
   };
   let content: UploadContent;
   let image: Blob | null = null;
+  let pdf: PdfRead | undefined;
   if (f.cls === "pdf") {
-    const pdf = await readPdf(f.blob, MAX_FILE_CHARS);
+    pdf = await readPdf(f.blob, MAX_FILE_CHARS, figures);
     upload.pages = pdf.pages;
     if (pdf.scan) {
       upload.assetId = await keepOriginal();
-      if (!upload.assetId) return { upload: { ...upload, state: "listed" }, content: null, image: null, problem: room && room.skipped ? "a scan without text; the file store is full, so it couldn't be kept for the agent" : "a scan without text, too big to keep for the agent" };
+      if (!upload.assetId) return { upload: { ...upload, state: "listed" }, content: null, image: null, pdf, problem: room && room.skipped ? "a scan without text; the file store is full, so it couldn't be kept for the agent" : "a scan without text, too big to keep for the agent" };
       await store.saveUploadContent(id, { outline: `(a scan: ${pdf.pages} pages without text)` });
-      return { upload: { ...upload, state: "agent" }, content: null, image: null };
+      return { upload: { ...upload, state: "agent" }, content: null, image: null, pdf };
     }
     content = { text: clip(pdf.text), outline: buildOutline(pdf.text, pdf.bookmarks) };
   } else if (f.cls === "image") {
@@ -127,7 +132,7 @@ async function keepOne(f: IntakeFile, zipId: string | null, store: KeepStore, no
   }
   await store.saveUploadContent(id, content);
   if (f.cls !== "office") upload.assetId = await keepOriginal();
-  return { upload, content, image };
+  return { upload, content, image, pdf };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -246,20 +251,26 @@ async function keepDropNow(files: PendingAttachment[], store: KeepStore, onBusy:
     show(looseAt, { state: "working", done: k });
     const failedBefore = failed.length;
     try {
-      const one = await keepOne(f, null, store, now, room);
+      // A few loose files are what the student asks about: their figure pages come along as pictures, as many as one question carries.
+      const one = await keepOne(f, null, store, now, room, loose.length > MANY ? 0 : Math.max(0, Math.min(FIGURE_PAGES, RECALL_IMAGES - images.length)));
       uploads.push(one.upload);
       if (one.problem) failed.push(`${f.name}: ${one.problem}`);
       const u = one.upload;
+      const shown = one.pdf?.figures ?? [];
+      images.push(...shown.map((p) => p.image));
+      const figures = shown.length
+        ? `\nPages ${shown.map((p) => p.page).join(", ")} have figures: attached as images ${images.length - shown.length + 1}${shown.length > 1 ? `-${images.length}` : ""}.${one.pdf!.moreFigures.length ? ` Pages ${one.pdf!.moreFigures.join(", ")} also have figures but weren't attached: ask the student for a screenshot if you need one.` : ""}`
+        : "";
       if (one.image) {
         images.push(one.image);
         previews.push(`File ${u.id} "${u.fileName}": image ${images.length} of the attached images.`);
       } else if (u.state === "listed") {
-        previews.push(`File ${u.id} "${u.fileName}": ${u.type === "video" ? "a video (Claude can't watch or listen; going by its title unless the student describes it)" : "a file StudyDesk can't open, known by name only"}.`);
+        previews.push(`File ${u.id} "${u.fileName}": ${u.type === "video" ? "a video (Claude can't watch or listen; going by its title unless the student describes it)" : "a file StudyDesk can't open, known by name only"}.${figures}`);
       } else if (u.state === "agent") {
-        previews.push(`File ${u.id} "${u.fileName}", ${u.pages} pages: a scan without text. A cloud session can read it.`);
+        previews.push(`File ${u.id} "${u.fileName}", ${u.pages} pages: a scan without text. A cloud session can read it.${figures}`);
       } else {
         const body = loose.length > MANY ? one.content?.outline ?? "" : (one.content?.text ?? "").slice(0, PREVIEW_CHARS);
-        previews.push(`File ${u.id} "${u.fileName}"${u.pages ? `, ${u.pages} pages` : ""}. ${loose.length > MANY ? "Outline" : "Beginning"}:\n"""\n${body}\n"""`);
+        previews.push(`File ${u.id} "${u.fileName}"${u.pages ? `, ${u.pages} pages` : ""}. ${loose.length > MANY ? "Outline" : "Beginning"}:\n"""\n${body}\n"""${figures}`);
       }
     } catch (e) {
       failed.push(`${f.name}: ${e instanceof Error ? e.message : "couldn't be read"}`);

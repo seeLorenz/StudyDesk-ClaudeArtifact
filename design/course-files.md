@@ -48,6 +48,15 @@ This part has one right answer, so it is code (guideline 3).
 
 **Later turns.** Images and files stay visible after the turn they were dropped in. Each chat message remembers its kept files; every turn sends the most recent earlier images again (up to 5 images per turn, the newest first, with a line saying which image is which file), and both chats (setup and Organize) have a `read_file` tool that opens any kept file's outline or the pages it needs. Before this, a later turn only carried the file's name, so Claude said it couldn't see an image the student had dropped a minute earlier.
 
+**Figures in PDFs (2026-12-09).** The page reads a PDF's text, and text alone loses figures: Claude told a student it couldn't see the circuit ("Abbildung 1") of a sheet and guessed one. So when a PDF reaches Claude in a chat, the pages that hold figures go along as pictures:
+
+- **Which pages:** code reads each page's drawing commands (pdf.js, up to page 20) and scores it: one point per drawn line, curve or rectangle, and for a picture three points per percent of the page it covers. Thin filled rectangles don't count (fraction bars, table rules), nor does a small logo. From 8 points a page holds a figure. One right answer per page, so it's code, not Claude.
+- **How many:** up to 5 pages per PDF, the highest-scoring first, sent in page order, drawn at about the size Claude looks at (1400 px on the long side). Other figure pages are named in the prompt as "not attached", and Claude asks for a screenshot instead of guessing.
+- **Where:** the Ask chat and its side notes (dropped PDFs), side notes on every page, quest answers, and the setup and StudyDesk chats for up to 8 loose PDFs (not zips: those are course material the agent navigates). Each call lists the attached images in order ("1. Blatt 3.pdf, page 2 (this message)"), and every PDF's prompt block says which of its pages came as images, so Claude never assumes it saw a page it didn't. The Ask chat sends the newest earlier images again on later questions (up to 5 per question, like the other chats), while the chat stays open.
+- **Scans:** a scan is all figure, so its first pages go as pictures too, instead of the old "take a photo instead" error. In a quest answer, the pages of a PDF of handwritten or drawn work are graded like photos of it (up to 5; the student is told which pages to add as photos).
+- *Rejected:* sending every page as a picture (a 40-page script would cost far more than its text and push past the images one question can carry); sending the PDF itself (the page's Claude takes only text and JPEG, PNG, WebP or GIF pictures); letting Claude pick pages first (one more call before every answer).
+- *Not yet:* the page-run `open` and the chats' `read_file` tools still return text only (a tool can't return a picture); cloud sessions see figures themselves. Quests written from a sheet with a figure can't show that figure yet: that needs the quest to carry the page picture (a note for the quest module).
+
 ## 2. Reading by reason (the organization agent)
 
 This part is judgment, so Claude does it (guideline 1).

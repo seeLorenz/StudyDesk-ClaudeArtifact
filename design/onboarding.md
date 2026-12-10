@@ -111,7 +111,7 @@ The flow lives in `src/onboarding/`. A new student lands in it automatically; a 
 
 - Without Claude Code on the web, the setup run happens inside the page (it must stay open; it resumes if closed) and can't search the web.
 - Not yet tested end to end in claude.ai: whether a page may start sessions is checked by the probe page first.
-- A PDF without selectable text (a scan) can't be read; the student is asked for photos instead.
+- A PDF without selectable text (a scan) has no text to read; in the chats its first pages go to Claude as pictures ([course-files.md](course-files.md), "Figures in PDFs").
 
 ## Notes for other modules (from the build)
 

@@ -7,8 +7,9 @@ import { InputBox } from "./InputBox";
 import { SelectionReply } from "./SelectionReply";
 import { askClaude, errorCopy, type AskError } from "../platform/claude";
 import { tutorTools } from "../orchestrator/passOn";
-import { mainTurns, noteTurns, titleFrom } from "./prompts";
-import type { PendingAttachment } from "../lib/files";
+import { mainTurns, noteTurns, titleFrom, withImages } from "./prompts";
+import { attachmentImages, storedAttachment, type LabeledImage, type PendingAttachment } from "../lib/files";
+import { RECALL_IMAGES } from "../lib/keep";
 import type { Anchor } from "../lib/highlight";
 
 type Props = {
@@ -41,6 +42,14 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
   const scrollRef = useRef<HTMLDivElement>(null);
   const [dropped, setDropped] = useState<File[] | null>(null);
   const [dragging, setDragging] = useState(false);
+  // The pictures sent with each message, kept while the chat is open so later questions can attach them again.
+  const sentImages = useRef(new Map<string, LabeledImage[]>());
+  /** The newest pictures from the messages up to `uptoId` (all when absent), as many as fit next to `now`. */
+  const earlierImages = (now: LabeledImage[], uptoId?: string) => {
+    const ms = chatRef.current.messages;
+    const end = uptoId ? ms.findIndex((m) => m.id === uptoId) + 1 : ms.length;
+    return ms.slice(0, end || ms.length).reverse().flatMap((m) => sentImages.current.get(m.id) ?? []).slice(0, Math.max(0, RECALL_IMAGES - now.length));
+  };
 
   const persist = useCallback(() => {
     const c = chatRef.current;
@@ -82,7 +91,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
       role: "user",
       text,
       createdAt: now,
-      attachments: stored(attachments),
+      attachments: attachments.map(storedAttachment),
     };
     const reply: Message = { id: uid(), role: "assistant", text: "", createdAt: now + 1 };
     update((c) => ({
@@ -94,13 +103,15 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
     setGeneratingId(reply.id);
     const ctl = new AbortController();
     mainCtl.current = ctl;
-    const images = blobs(attachments);
+    const pics = attachmentImages(attachments);
+    const earlier = earlierImages(pics);
+    sentImages.current.set(userMsg.id, pics);
     try {
-      const turns = mainTurns(chatRef.current.messages.filter((m) => m.id !== reply.id), rules);
+      const { turns, images, earlierImages: again } = withImages(mainTurns(chatRef.current.messages.filter((m) => m.id !== reply.id), rules), pics, earlier);
       const tools = await tutorTools(rules ? "the mistake review" : `the Ask chat "${chatRef.current.title}"`, (line) =>
         update((c) => ({ ...c, messages: c.messages.map((m) => (m.id === reply.id ? { ...m, marks: [...(m.marks ?? []), line] } : m)) })),
       );
-      const answer = await askClaude(turns, { signal: ctl.signal, images, tools, onText: (t) => patchMessage(reply.id, { text: t }) });
+      const answer = await askClaude(turns, { signal: ctl.signal, images, earlierImages: again, tools, onText: (t) => patchMessage(reply.id, { text: t }) });
       patchMessage(reply.id, { text: answer });
     } catch (e) {
       const err = e as AskError;
@@ -113,7 +124,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
     }
   }
 
-  async function runNote(noteId: string, images: Blob[] = []) {
+  async function runNote(noteId: string, files: PendingAttachment[]) {
     const note = chatRef.current.notes.find((n) => n.id === noteId);
     if (!note) return;
     noteCtl.current?.abort();
@@ -121,9 +132,10 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
     noteCtl.current = ctl;
     setBusyNoteId(noteId);
     try {
-      const turns = noteTurns(chatRef.current, note);
+      const now = attachmentImages(files);
+      const { turns, images, earlierImages: again } = withImages(noteTurns(chatRef.current, note), now, earlierImages(now, note.messageId));
       const tools = await tutorTools("a side note in an Ask chat", (line) => patchNote(noteId, (n) => markLast(n, line)));
-      const answer = await askClaude(turns, { signal: ctl.signal, images, tools, onText: (t) => setLastNoteTurn(noteId, { text: t }) });
+      const answer = await askClaude(turns, { signal: ctl.signal, images, earlierImages: again, tools, onText: (t) => setLastNoteTurn(noteId, { text: t }) });
       setLastNoteTurn(noteId, { text: answer });
     } catch (e) {
       const err = e as AskError;
@@ -138,9 +150,6 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
     }
   }
 
-  const stored = (files: PendingAttachment[]) => files.map(({ id, name, kind, text, thumb }) => ({ id, name, kind, text, thumb }));
-  const blobs = (files: PendingAttachment[]) => files.filter((a) => a.kind === "image" && a.blob).map((a) => a.blob!);
-
   function askAboutPassage(messageId: string, anchor: Anchor, question: string, files: PendingAttachment[]) {
     const note: Note = {
       id: uid(),
@@ -151,20 +160,20 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
       ...(anchor.context ? { context: anchor.context } : {}),
       collapsed: false,
       createdAt: Date.now(),
-      turns: [{ role: "user", text: question || "Explain this passage.", attachments: stored(files) }, { role: "assistant", text: "" }],
+      turns: [{ role: "user", text: question || "Explain this passage.", attachments: files.map(storedAttachment) }, { role: "assistant", text: "" }],
     };
     // Asking about a new passage tucks the other open notes of that message away.
     update((c) => ({ ...c, notes: [...c.notes.map((n) => (n.messageId === messageId ? { ...n, collapsed: true } : n)), note] }));
-    void runNote(note.id, blobs(files));
+    void runNote(note.id, files);
   }
 
   const followUp = useCallback((noteId: string, question: string, files: PendingAttachment[]) => {
     patchNote(noteId, (n) => ({
       ...n,
       collapsed: false,
-      turns: [...n.turns, { role: "user", text: question, attachments: stored(files) }, { role: "assistant", text: "" }],
+      turns: [...n.turns, { role: "user", text: question, attachments: files.map(storedAttachment) }, { role: "assistant", text: "" }],
     }));
-    void runNote(noteId, blobs(files));
+    void runNote(noteId, files);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
