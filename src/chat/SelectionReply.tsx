@@ -96,16 +96,16 @@ export function SelectionReply({ scope, disabled, onAsk }: Props) {
 
   if (!pending || disabled) return null;
 
-  const coarse = window.matchMedia?.("(pointer: coarse)").matches;
   const r = pending.rect;
   const width = asking ? Math.min(420, window.innerWidth - 32) : 232;
   const left = Math.max(16, Math.min(window.innerWidth - width - 16, r.left + r.width / 2 - width / 2));
-  // On touch screens the system's own copy menu sits above the selection, so go below it.
-  // The question box opens under the selected text, so the passage stays readable,
-  // unless there's no room left below it on screen; then it opens above.
+  // Below the selection: above it sit the phone's copy menu and claude.ai's own
+  // "Comment" bubble, which covered Reply/Organize. Above only when there's no
+  // room below; a selection taller than the screen keeps the menu on screen.
   const roomBelow = window.innerHeight - r.bottom;
-  const below = asking ? roomBelow >= 160 || r.top < 160 : coarse || r.top < 72;
-  const style: React.CSSProperties = below ? { left, top: r.bottom + 10, width } : { left, bottom: window.innerHeight - r.top + 10, width };
+  const need = asking ? 160 : 56;
+  const below = roomBelow >= need || r.top < need;
+  const style: React.CSSProperties = below ? { left, top: Math.min(r.bottom + 10, window.innerHeight - need + 10), width } : { left, bottom: window.innerHeight - r.top + 10, width };
 
   // Rendered on <body>: a page wrapper with a transform (e.g. the quest page's
   // fade-in) would otherwise pin this "fixed" box to itself instead of the
