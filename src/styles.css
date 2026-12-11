@@ -1442,6 +1442,22 @@ label:has(> .file-pick:focus-visible) {
   background: var(--hl-edge);
   color: #1a1400;
 }
+/* Done quests: a ring filled by the share of points earned (--fill); missed = empty red ring. */
+.ov-mark.score {
+  border-color: var(--ok);
+  background: conic-gradient(var(--ok) var(--fill), transparent 0);
+}
+.ov-mark.score.waiting,
+.ov-mark.score.dismissed {
+  border-color: var(--line);
+  background: none;
+  color: var(--ink-2);
+}
+.ov-mark.score.missed {
+  border-color: var(--danger);
+  background: none;
+  color: var(--danger);
+}
 .ov-main {
   flex: 1;
   min-width: 0;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planQuest, type PlanInput, doneTasks, recentBlockers, formatDue, busyMinutes, urgentHomework, questCourseNames } from "../src/quests/plan";
 import { parseCards, parseSections, writeQuest, QuestIncomplete, claudeWriter, type Ask } from "../src/quests/write";
-import { handIn, lockedParts, gateFailed, emptyProgress, isFinished, ungraded, allHandedIn, dismissParts } from "../src/quests/handin";
+import { handIn, lockedParts, gateFailed, emptyProgress, isFinished, ungraded, allHandedIn, dismissParts, questOutcome } from "../src/quests/handin";
 import { sampleSemester, sampleWriter, sampleGradingAsk, SAMPLE_SKILLS } from "../src/quests/seed";
 import { addDays } from "../src/mastery/days";
 import { expectedMinutes, slownessFactor } from "../src/mastery/timing";
@@ -625,6 +625,41 @@ describe("dismissing parts", () => {
     const all = dismissParts(q, emptyProgress(q.id));
     expect(isFinished(q, all)).toBe(true);
     expect(all.finishedAt).toBeNull();
+  });
+});
+
+describe("questOutcome (done-quests list)", () => {
+  // The sample quest: 5 parts, every problem worth points; a graded problem gets its points in work.
+  const q = plan();
+  const probs = q.parts.flatMap((p) => (p.kind === "learn" ? [] : p.problems));
+  const max = probs.reduce((s, p) => s + p.maxPoints, 0);
+  const graded = (ids: string[], right: boolean) => Object.fromEntries(q.parts.filter((p) => ids.includes(p.id)).flatMap((p) => (p.kind === "learn" ? [] : p.problems)).map((p) => [p.id, { verdict: right ? "solved" : "not_understood", points: right ? p.maxPoints : 0 }]));
+  const prog = (handedIn: string[], work: Record<string, unknown> = {}, dismissed?: string[]) => ({ ...emptyProgress(q.id), handedIn, work, ...(dismissed && { dismissed }) }) as Parameters<typeof questOutcome>[1];
+  const ids = q.parts.map((p) => p.id);
+
+  it("an untouched past quest is missed, never done", () => {
+    expect(questOutcome(q, prog([]))).toMatchObject({ kind: "missed", points: 0, max, handedIn: 0, parts: 5 });
+  });
+  it("all handed in and graded: the share right covers the whole quest", () => {
+    const o = questOutcome(q, prog(ids, { ...graded(ids.slice(0, 2), true), ...graded(ids.slice(2), false) }));
+    expect(o.kind).toBe("graded");
+    expect(o.points).toBeGreaterThan(0);
+    expect(o.points).toBeLessThan(max);
+  });
+  it("part handed in and graded, rest untouched: unfinished, with what was earned", () => {
+    const o = questOutcome(q, prog([ids[0]], graded([ids[0]], true)));
+    expect(o).toMatchObject({ kind: "unfinished", handedIn: 1, max });
+    expect(o.points).toBeGreaterThan(0);
+  });
+  it("handed in but not graded yet: waiting, even when the rest is missing", () => {
+    expect(questOutcome(q, prog([ids[0]])).kind).toBe("waiting");
+    expect(questOutcome(q, prog(ids)).kind).toBe("waiting");
+  });
+  it("dismissed parts aren't counted as handed in, and earn nothing", () => {
+    expect(questOutcome(q, dismissParts(q, prog([])))).toMatchObject({ kind: "dismissed", handedIn: 0 });
+    // One part handed in and solved, the rest dismissed: graded, but only that part's points out of the whole quest.
+    const p = dismissParts(q, prog([ids[0]], graded([ids[0]], true)));
+    expect(questOutcome(q, p)).toMatchObject({ kind: "graded", handedIn: 1, max });
   });
 });
 

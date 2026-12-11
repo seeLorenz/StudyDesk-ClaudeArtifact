@@ -172,3 +172,29 @@ export function dismissParts(quest: Quest, progress: QuestProgress, partIds?: st
 export function isFinished(quest: Quest, progress: QuestProgress): boolean {
   return allHandedIn(quest, progress) && ungraded(quest, progress).length === 0;
 }
+
+/**
+ * How a past quest went, for the done-quests list: never "done" unless it was.
+ * points/max cover every problem part, dismissed and untouched ones included,
+ * so the share is how much of the whole quest was right.
+ */
+export type QuestOutcome = { kind: "graded" | "waiting" | "unfinished" | "missed" | "dismissed"; points: number; max: number; handedIn: number; parts: number };
+
+export function questOutcome(quest: Quest, progress: QuestProgress): QuestOutcome {
+  const dismissed = progress.dismissed ?? [];
+  const problems = quest.parts.flatMap((p) => (p.kind === "learn" ? [] : p.problems));
+  const out = {
+    points: problems.reduce((s, p) => s + (progress.work[p.id]?.points ?? 0), 0),
+    max: problems.reduce((s, p) => s + p.maxPoints, 0),
+    // What the student did themselves: dismissing a part isn't handing it in.
+    handedIn: progress.handedIn.filter((id) => !dismissed.includes(id)).length,
+    parts: quest.parts.length,
+  };
+  const kind =
+    dismissed.length === quest.parts.length ? "dismissed"
+    : ungraded(quest, progress).length ? "waiting"
+    : allHandedIn(quest, progress) ? "graded"
+    : out.handedIn ? "unfinished"
+    : "missed";
+  return { kind, ...out };
+}
