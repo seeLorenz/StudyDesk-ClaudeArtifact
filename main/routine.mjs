@@ -1221,6 +1221,554 @@ function filesOf(ref, uploads) {
   if (ref.startsWith("zip_")) return uploads.filter((u) => u.zipId === ref).map((u) => u.id);
   return uploads.some((u) => u.id === ref) ? [ref] : [];
 }
+const timed = (attempts) => sortAttempts(attempts).filter((a) => a.part !== "assessment" && a.part !== "explain" && a.activeSeconds > 0);
+function slownessFactor(skills, attempts) {
+  const est = new Map(skills.map((s) => [s.id, s.estMinutes]));
+  const ratios = timed(attempts).filter((a) => (est.get(a.skillId) ?? 0) > 0).slice(-20).map((a) => a.activeSeconds / 60 / est.get(a.skillId));
+  const m = median(ratios);
+  if (m === null) return CONFIG.timing.slownessStart;
+  return Math.min(CONFIG.timing.slownessMax, Math.max(CONFIG.timing.slownessMin, m));
+}
+function expectedMinutes(skill, attempts, slowness) {
+  const own = timed(attempts).filter((a) => a.skillId === skill.id);
+  if (own.length >= CONFIG.timing.ownMedianMinAttempts) {
+    return median(own.slice(-5).map((a) => a.activeSeconds / 60));
+  }
+  return skill.estMinutes * slowness;
+}
+function activeMinutesByDay(attempts) {
+  const m = /* @__PURE__ */ new Map();
+  for (const a of timed(attempts)) m.set(a.day, (m.get(a.day) ?? 0) + a.activeSeconds / 60);
+  return [...m].sort(([a], [b]) => a < b ? -1 : 1).map(([day, minutes]) => ({ day, minutes }));
+}
+function questBudget(dailyGoalMinutes, busyMinutes2, attempts, today, readByDay) {
+  const freeMinutes = Math.max(0, dailyGoalMinutes - busyMinutes2);
+  const byDay = new Map(activeMinutesByDay(attempts).map((d) => [d.day, d.minutes]));
+  for (const [day, m] of readByDay ?? []) byDay.set(day, (byDay.get(day) ?? 0) + m);
+  const days = [...byDay].filter(([day]) => day < today).sort(([a], [b]) => a < b ? -1 : 1).slice(-3);
+  const paceMinutes = days.length ? days.reduce((s, [, m]) => s + m, 0) / days.length : null;
+  const raw = paceMinutes === null ? freeMinutes * CONFIG.budget.newStudentShare : Math.min(freeMinutes * CONFIG.budget.shareOfFreeTime, paceMinutes * CONFIG.budget.paceFactor);
+  return { freeMinutes, paceMinutes, budgetMinutes: Math.round(raw) };
+}
+const minutesOf = (hhmm2) => {
+  const [h, m] = hhmm2.split(":").map(Number);
+  return h * 60 + m;
+};
+function weekdayOf(day) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+function busyMinutes(timetable, weekday) {
+  return timetable.filter((t) => t.weekday === weekday).reduce((s, t) => s + Math.max(0, minutesOf(t.end) - minutesOf(t.start)), 0);
+}
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+function formatDue(dueAt2, today) {
+  const [day, time] = dueAt2.split("T");
+  const diff = daysBetween(today, day);
+  const when = diff === 0 ? "today" : diff === 1 ? "tomorrow" : WEEKDAYS[weekdayOf(day)];
+  return time ? `${when} ${time}` : when;
+}
+const known = (st) => st?.stage === "mastered" || st?.stage === "retained";
+const needsTeaching = (st) => !st || st.stage === "new" || st.stage === "lapsed";
+const openTasks = (a, done) => a.tasks.filter((t) => !done.has(t.id));
+function upcomingAssignments(semester, today, nowLocal, done, courseId, days = QUEST_CONFIG.assignmentLookaheadDays) {
+  const until = addDays(today, days);
+  return semester.assignments.filter((a) => (!courseId || a.courseId === courseId) && a.dueAt >= nowLocal && a.dueAt.slice(0, 10) <= until).filter((a) => !a.tasks.length || openTasks(a, done).length > 0).sort((a, b) => a.dueAt < b.dueAt ? -1 : 1);
+}
+function examsSoon(semester, today) {
+  const until = addDays(today, CONFIG.examCheckWindowDays);
+  return semester.keyDates.filter((k) => k.date >= today && k.date <= until).map((k) => {
+    const target = semester.targets.find((t) => t.courseId === k.courseId);
+    const ids = k.skillIds.length ? new Set(k.skillIds) : null;
+    const skillIds = semester.skills.filter((s) => s.courseId === k.courseId && (!ids || ids.has(s.id)) && (!target || isRequired(s, target))).map((s) => s.id);
+    return { ...k, skillIds };
+  });
+}
+function focusNow(semester, today) {
+  const f = semester.focus;
+  return f && today <= f.until && semester.courses.some((c) => c.id === f.courseId) ? f : null;
+}
+function pickCourse(input, exam, urgent) {
+  if (input.courseId) return input.courseId;
+  const focus = focusNow(input.semester, input.today);
+  if (focus) return focus.courseId;
+  const all = upcomingAssignments(input.semester, input.today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays);
+  const pressing = all.find((a) => urgent.has(a.id));
+  if (exam && !(pressing && pressing.dueAt.slice(0, 10) < exam.date)) return exam.courseId;
+  return (pressing ?? upcomingAssignments(input.semester, input.today, input.nowLocal, input.doneTaskIds)[0])?.courseId ?? input.semester.courses[0].id;
+}
+function dayBudget(input, day) {
+  const weekday = weekdayOf(day);
+  const goal = input.semester.daysOff?.includes(day) ? 0 : input.semester.studyGoal[weekday] ?? 0;
+  const fixedBusy = busyMinutes(input.semester.timetable, weekday);
+  const busy = day === input.today && input.calendarBusyMinutes !== void 0 ? Math.max(input.calendarBusyMinutes, fixedBusy) : fixedBusy;
+  return { goal, busy, ...questBudget(goal, busy, input.attempts, input.today, input.reading?.minutesByDay) };
+}
+function urgentHomework(input) {
+  const { semester, today, attempts } = input;
+  applyQuestSettings(semester.questSettings);
+  const byId = new Map(semester.skills.map((s) => [s.id, s]));
+  const slowness = slownessFactor(semester.skills, attempts);
+  const { states } = replay(semester.skills, attempts, input.reviews);
+  const exp = (s) => expectedMinutes(s, attempts, slowness);
+  const lesson = (s) => (input.deckSizes?.get(s.id) ? 0 : QUEST_CONFIG.lesson.readMinutes) + exp(s) * QUEST_CONFIG.lesson.problemShare;
+  const taught = /* @__PURE__ */ new Set();
+  const out = /* @__PURE__ */ new Set();
+  const earlier = [];
+  let need = 0;
+  let free = 0;
+  let day = addDays(today, 1);
+  for (const a of upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays)) {
+    const due = a.dueAt.slice(0, 10);
+    for (; day < due; day = addDays(day, 1)) free += dayBudget(input, day).budgetMinutes;
+    for (const t of openTasks(a, input.doneTaskIds)) {
+      const sk = byId.get(t.skillId);
+      if (!sk) continue;
+      need += exp(sk);
+      for (const id of [...sk.prereqSkillIds, sk.id]) {
+        const p = byId.get(id);
+        if (!p || taught.has(id) || !needsTeaching(states.get(id))) continue;
+        taught.add(id);
+        need += id !== sk.id && p.isFundamental ? exp(p) : lesson(p);
+      }
+    }
+    earlier.push(a.id);
+    if (need > free) earlier.forEach((id) => out.add(id));
+    else if (due <= addDays(today, QUEST_CONFIG.urgentWithinDays)) out.add(a.id);
+  }
+  return out;
+}
+function planQuest(input) {
+  const first = planCourse(input);
+  if (first.kind === "no_time" || input.courseId || focusNow(input.semester, input.today)) return first;
+  if (first.kind === "quest") return { kind: "quest", quest: mix(input, first.quest) };
+  const { semester, today, nowLocal } = input;
+  const next = (id) => [...semester.keyDates.filter((k) => k.courseId === id && k.date >= today).map((k) => k.date), ...semester.assignments.filter((a) => a.courseId === id && a.dueAt >= nowLocal).map((a) => a.dueAt.slice(0, 10))].sort()[0] ?? "~";
+  const rest = semester.courses.filter((c) => c.id !== first.courseId).sort((a, b) => next(a.id).localeCompare(next(b.id)));
+  for (const c of rest) {
+    const r = planCourse({ ...input, courseId: c.id });
+    if (r.kind === "quest") return { kind: "quest", quest: mix(input, r.quest) };
+  }
+  return first;
+}
+function mix(input, full) {
+  const { semester, today } = input;
+  const mainId = full.courseId;
+  const core = planCourse({ ...input, courseId: mainId }, { core: true });
+  let free = full.budgetMinutes - (core.kind === "quest" ? core.quest.plannedMinutes : 0);
+  const examWeek = examsSoon(semester, today).some((k) => k.courseId === mainId);
+  const urgent = urgentHomework(input);
+  const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
+  const homework = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays).filter((a) => a.tasks.length && (urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead));
+  const due = (id) => homework.find((a) => a.courseId === id)?.dueAt ?? "~";
+  const mainNext = homework.find((a) => a.courseId === mainId && !urgent.has(a.id))?.dueAt ?? "~";
+  const sideInput = { ...input, semester: { ...semester, assignments: semester.assignments.filter((a) => a.courseId === mainId || urgent.has(a.id) || a.dueAt < mainNext) } };
+  const sides = [];
+  for (const c of semester.courses.filter((x) => x.id !== mainId).sort((a, b) => due(a.id).localeCompare(due(b.id)))) {
+    if (sides.length >= QUEST_CONFIG.maxCoursesPerDay - 1) break;
+    const hw = homework.filter((a) => a.courseId === c.id && (urgent.has(a.id) || a.dueAt < mainNext));
+    const pressing = hw.some((a) => urgent.has(a.id));
+    if (!pressing && (examWeek || free < QUEST_CONFIG.minBlockMinutes)) continue;
+    const cap = Math.max(0, hw.length ? free : Math.min(free, full.budgetMinutes * QUEST_CONFIG.mixedReviewShare));
+    const r = planCourse({ ...sideInput, courseId: c.id }, { side: true, cap });
+    if (r.kind !== "quest") continue;
+    sides.push(r.quest);
+    free -= r.quest.plannedMinutes;
+  }
+  if (!sides.length) return full;
+  const main2 = planCourse({ ...input, courseId: mainId }, { cap: full.budgetMinutes - sides.reduce((m, q) => m + q.plannedMinutes, 0) });
+  const blocks = main2.kind === "quest" ? [main2.quest, ...sides] : sides;
+  const name = (q) => semester.courses.find((c) => c.id === q.courseId).name;
+  let partN = 0;
+  let pn = 0;
+  const parts = blocks.flatMap(
+    (q, i) => q.parts.map(
+      (p) => p.kind === "learn" ? { ...p, id: `part${++partN}` } : { ...p, id: `part${++partN}`, ...i && { title: `${name(q)}: ${p.title}`, courseId: q.courseId }, problems: p.problems.map((x) => ({ ...x, id: `p${++pn}` })) }
+    )
+  );
+  const [head] = blocks;
+  return {
+    ...head,
+    parts,
+    plannedMinutes: parts.reduce((m, p) => m + partMinutes(p), 0),
+    notes: [...head.notes, ...blocks.slice(1).flatMap((q) => [`Also today, ${name(q)}: ${q.reason}`, ...q.notes])]
+  };
+}
+function questCourseNames(semester, quest) {
+  const ids = /* @__PURE__ */ new Set([quest.courseId, ...quest.parts.flatMap((p) => p.kind !== "learn" && p.courseId ? [p.courseId] : [])]);
+  return [...ids].map((id) => semester.courses.find((c) => c.id === id)?.name).filter(Boolean).join(" + ");
+}
+function planCourse(input, opts = {}) {
+  const { semester, today, attempts, reviews } = input;
+  applyQuestSettings(semester.questSettings);
+  const skills = semester.skills;
+  const { states } = replay(skills, attempts, reviews);
+  const exams = examsSoon(semester, today);
+  const dueAll = new Set(dueSkills(skills, states, attempts, exams, today));
+  const open = (k) => k.skillIds.filter((id) => !known(states.get(id)) || dueAll.has(id)).length;
+  const load = (k) => open(k) / Math.max(1, daysBetween(today, k.date));
+  const exam = exams.filter((k) => open(k) > 0).sort((a, b) => load(b) - load(a) || (a.date < b.date ? -1 : 1))[0];
+  const urgent = urgentHomework(input);
+  const courseId = pickCourse(input, exam, urgent);
+  const course = semester.courses.find((c) => c.id === courseId);
+  const target = semester.targets.find((t) => t.courseId === courseId);
+  const byId = new Map(skills.map((s) => [s.id, s]));
+  const courseSkills = skills.filter((s) => s.courseId === courseId);
+  const required = (s) => !target || isRequired(s, target);
+  const courseExams = exams.filter((k) => k.courseId === courseId);
+  const examSkills = new Set(courseExams.flatMap((k) => k.skillIds));
+  for (const id of examSkills) for (const p of byId.get(id)?.prereqSkillIds ?? []) if (byId.has(p) && !known(states.get(p))) examSkills.add(p);
+  const slowness = slownessFactor(skills, attempts);
+  const expMin = (s) => Math.max(1, Math.round(expectedMinutes(s, attempts, slowness)));
+  const budget = dayBudget(input, today);
+  const { goal, busy } = budget;
+  const budgetMinutes = input.budgetOverride ?? budget.budgetMinutes;
+  if (budgetMinutes <= 0) return { kind: "no_time", freeMinutes: budget.freeMinutes, goalMinutes: goal };
+  const limit = (opts.cap ?? budgetMinutes) * (1 + QUEST_CONFIG.overBudgetTolerance);
+  const gate = [];
+  const concepts = [];
+  const taskLearn = [];
+  const tasks = [];
+  const reviewIds = [];
+  const newIds = [];
+  let explainId = null;
+  const planned = /* @__PURE__ */ new Set();
+  const leftOut = [];
+  const empty = () => !gate.length && !tasks.length && !reviewIds.length && !newIds.length;
+  const lessonMin = (s) => Math.max(1, Math.round(expMin(s) * QUEST_CONFIG.lesson.problemShare));
+  const cards = (id) => Math.min(QUEST_CONFIG.anki.cardsPerTest, input.deckSizes?.get(id) ?? 0);
+  const minutes = () => {
+    let m = 0;
+    for (const id of [...concepts, ...taskLearn, ...newIds]) m += (cards(id) ? 0 : QUEST_CONFIG.lesson.readMinutes) + lessonMin(byId.get(id));
+    for (const id of [...gate, ...reviewIds]) m += expMin(byId.get(id));
+    for (const t of tasks) m += expMin(byId.get(t.task.skillId));
+    if (explainId) m += QUEST_CONFIG.explainMinutes;
+    return m + ankiMinutes([...concepts, ...taskLearn, ...newIds, ...gate, ...reviewIds].reduce((n, id) => n + cards(id), 0));
+  };
+  const tryAdd = (apply, rollback, force = false) => {
+    apply();
+    if (force || minutes() <= limit) return true;
+    rollback();
+    return false;
+  };
+  const gaps = (semester.gaps ?? []).filter((g) => !input.attempts.some((a) => a.skillId === g.skillId && a.verdict === "solved" && a.gradedAt > g.at)).map((g) => g.skillId);
+  for (const id of [...gaps, ...input.blockerSkillIds]) {
+    const s = byId.get(id);
+    if (!s || s.courseId !== courseId || planned.has(id) || known(states.get(id)) && !gaps.includes(id)) continue;
+    tryAdd(
+      () => (gate.push(id), planned.add(id)),
+      () => (gate.pop(), planned.delete(id))
+    );
+  }
+  const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
+  const assignments = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, courseId, QUEST_CONFIG.slackCheckDays).filter(
+    (a) => urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead
+  );
+  const addHomework = (list, urgent2) => {
+    for (const a of list) {
+      for (const task of openTasks(a, input.doneTaskIds)) {
+        const skill = byId.get(task.skillId);
+        if (!skill) continue;
+        const added = { gate: [], concepts: [], learn: [] };
+        for (const pid of skill.prereqSkillIds) {
+          const p = byId.get(pid);
+          if (!p || planned.has(pid) || !needsTeaching(states.get(pid))) continue;
+          (p.isFundamental ? added.gate : added.concepts).push(pid);
+        }
+        if (!planned.has(skill.id) && needsTeaching(states.get(skill.id))) added.learn.push(skill.id);
+        const ok = tryAdd(
+          () => {
+            gate.push(...added.gate);
+            concepts.push(...added.concepts);
+            taskLearn.push(...added.learn);
+            tasks.push({ assignment: a, task });
+            [...added.gate, ...added.concepts, ...added.learn].forEach((id) => planned.add(id));
+          },
+          () => {
+            gate.splice(gate.length - added.gate.length);
+            concepts.splice(concepts.length - added.concepts.length);
+            taskLearn.splice(taskLearn.length - added.learn.length);
+            tasks.pop();
+            [...added.gate, ...added.concepts, ...added.learn].forEach((id) => planned.delete(id));
+          },
+          urgent2 && tasks.length === 0
+          // urgent homework always gets at least one task
+        );
+        if (!ok) leftOut.push(`${a.title} ${task.label}`);
+      }
+    }
+    for (const t of tasks) planned.add(t.task.skillId);
+  };
+  addHomework(assignments.filter((a) => urgent.has(a.id)), true);
+  const stageOrder = { lapsed: 0, mastered: 1, learning: 2, retained: 3, new: 4 };
+  const due = courseSkills.filter((s) => dueAll.has(s.id) && !planned.has(s.id) && (!examSkills.size || examSkills.has(s.id))).sort((a, b) => stageOrder[states.get(a.id).stage] - stageOrder[states.get(b.id).stage] || b.weight - a.weight).map((s) => s.id);
+  for (const id of due) {
+    const ok = tryAdd(
+      () => (reviewIds.push(id), planned.add(id)),
+      () => (reviewIds.pop(), planned.delete(id))
+    );
+    if (!ok) leftOut.push(`review: ${byId.get(id).name}`);
+  }
+  if (reviewIds.length && !opts.side) tryAdd(() => explainId = reviewIds[0], () => explainId = null);
+  const examRank = (s) => {
+    const e = semester.keyDates.filter((x) => x.date >= today && x.skillIds.includes(s.id)).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+    return e ? daysBetween(today, e.date) : 9999;
+  };
+  const topicRank = (s) => course.topics.findIndex((t) => t.id === s.topicId);
+  const addNew = (list, max) => {
+    const fresh = list.filter((s) => !planned.has(s.id) && (states.get(s.id)?.stage ?? "new") === "new").sort((a, b) => examRank(a) - examRank(b) || topicRank(a) - topicRank(b) || Number(b.isFundamental) - Number(a.isFundamental));
+    let added = 0;
+    for (let grew = true; grew && added < max; ) {
+      grew = false;
+      for (const s of fresh) {
+        if (added >= max) break;
+        if (planned.has(s.id) || !s.prereqSkillIds.every((p) => known(states.get(p)) || planned.has(p) || !byId.has(p))) continue;
+        if (!tryAdd(() => (newIds.push(s.id), planned.add(s.id)), () => (newIds.pop(), planned.delete(s.id)), empty())) continue;
+        added++;
+        grew = true;
+      }
+    }
+  };
+  addNew(skills.filter((s) => examSkills.has(s.id)), Infinity);
+  if (!opts.core) addHomework(assignments.filter((a) => !urgent.has(a.id)), empty());
+  if (tasks.length === 0 && !opts.side && !opts.core) {
+    addNew(
+      courseSkills.filter((s) => required(s) && !examSkills.has(s.id)),
+      examSkills.size ? QUEST_CONFIG.newBeforeExams : QUEST_CONFIG.maxNewSkills
+    );
+  }
+  if (empty()) return { kind: "nothing_to_do", courseId };
+  let pn = 0;
+  let partN = 0;
+  const names = (ids) => ids.map((id) => byId.get(id).name);
+  const practiceProblem = (id) => ({
+    id: `p${++pn}`,
+    skillId: id,
+    prompt: "",
+    answerKey: "",
+    hints: [],
+    similarSolved: null,
+    expMinutes: expMin(byId.get(id)),
+    maxPoints: QUEST_CONFIG.practiceMaxPoints
+  });
+  const lesson = (id) => ({
+    kind: "lesson",
+    id: `part${++partN}`,
+    title: byId.get(id).name,
+    gate: false,
+    skillIds: [id],
+    readMinutes: QUEST_CONFIG.lesson.readMinutes,
+    body: "",
+    problems: [{ ...practiceProblem(id), expMinutes: lessonMin(byId.get(id)) }]
+  });
+  const practice = (ids, title, isGate) => ({
+    kind: "practice",
+    id: `part${++partN}`,
+    title,
+    gate: isGate,
+    problems: ids.map(practiceProblem)
+  });
+  const parts = [];
+  if (explainId) parts.push({ ...practice([explainId], byId.get(explainId).name, false), explain: true, problems: [{ ...practiceProblem(explainId), expMinutes: QUEST_CONFIG.explainMinutes }] });
+  if (reviewIds.length) parts.push(practice(reviewIds, "Warm-up: skills coming back today", false));
+  if (gate.length) parts.push(practice(gate, "Quick check: the basics the next steps use", true));
+  for (const id of [...concepts, ...taskLearn, ...newIds]) parts.push(lesson(id));
+  for (const a of assignments) {
+    const mine = tasks.filter((t) => t.assignment.id === a.id);
+    if (!mine.length) continue;
+    parts.push({
+      kind: "assignment",
+      id: `part${++partN}`,
+      title: `${a.title}, ${mine.length === 1 ? "task" : "tasks"} ${mine.map((t) => t.task.label).join(" and ")}`,
+      gate: false,
+      assignmentId: a.id,
+      handedInToSchool: false,
+      problems: mine.map(({ task }) => ({
+        id: `p${++pn}`,
+        skillId: task.skillId,
+        label: task.label,
+        assignmentTaskId: task.id,
+        prompt: task.prompt,
+        answerKey: "",
+        hints: [],
+        similarSolved: null,
+        expMinutes: expMin(byId.get(task.skillId)),
+        maxPoints: task.maxPoints
+      }))
+    });
+  }
+  let reason;
+  if (courseExams.length && !tasks.length) {
+    reason = `${courseExams.map((k) => `${k.title} is ${formatDue(k.date, today)}`).join(" and ")}, so today covers only exam skills.`;
+  } else if (tasks.length) {
+    const a = tasks[0].assignment;
+    const mine = tasks.filter((t) => t.assignment.id === a.id);
+    const lower = (x) => x.charAt(0).toLowerCase() + x.slice(1);
+    const needs = [...new Set(mine.map((t) => lower(byId.get(t.task.skillId).name)))];
+    const labels = mine.map((t) => t.task.label);
+    const who = labels.length > 3 ? `${labels.length} of its tasks` : labels.length < 3 ? labels.join(" and ") : `${labels[0]}, ${labels[1]} and ${labels[2]}`;
+    reason = `${a.title} is due ${formatDue(a.dueAt, today)}. ${who} ${labels.length === 1 ? "needs" : "need"}: ${needs.join("; ")}.`;
+  } else if (assignments.some((a) => !a.tasks.length)) {
+    const a = assignments.find((x) => !x.tasks.length);
+    reason = `${a.title} is due ${formatDue(a.dueAt, today)}, so today is ${course.name}.`;
+  } else if (gate.length) {
+    reason = `Recent mistakes came from ${names(gate).join(" and ")}, so today fixes that first.`;
+  } else if (reviewIds.length && !newIds.length) {
+    reason = `${reviewIds.length} ${reviewIds.length === 1 ? "skill is" : "skills are"} due to come back today.`;
+  } else {
+    reason = `No homework is due this week, so today starts ${names(newIds).join(" and ")}.`;
+  }
+  const notes = [];
+  if (opts.side) ;
+  else if (input.budgetOverride !== void 0) {
+    notes.push(`You asked for a quest today, so it's about ${budgetMinutes} min.`);
+  } else {
+    notes.push(
+      `Your time today: ${budget.freeMinutes} min free (study goal ${goal} min${busy ? `, minus ${busy} min ${input.calendarBusyMinutes !== void 0 ? "in your calendar" : "of lectures"}` : ""}).`
+    );
+    notes.push(
+      budget.paceMinutes === null ? `StudyDesk doesn't know your pace yet, so this quest uses half of it.` : `You've been finishing about ${Math.round(budget.paceMinutes)} min a day, so this quest is sized to ${budgetMinutes} min.`
+    );
+  }
+  const focus = focusNow(semester, today);
+  if (focus?.courseId === courseId) {
+    const of = (id) => semester.courses.find((c) => c.id === id)?.name;
+    const elsewhere = [
+      ...upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds).filter((a) => a.courseId !== courseId).map((a) => `${of(a.courseId)} ${a.title} due ${formatDue(a.dueAt, today)}`),
+      ...exams.filter((k) => k.courseId !== courseId).map((k) => `${of(k.courseId)} ${k.title} ${formatDue(k.date, today)}`)
+    ];
+    notes.push(`Only ${course.name} until ${(/* @__PURE__ */ new Date(`${focus.until}T12:00`)).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, as you asked.${elsewhere.length ? ` Still coming up in other courses: ${elsewhere.join("; ")}.` : ""}`);
+  }
+  for (const a of assignments) {
+    if (!a.tasks.length) notes.push(`StudyDesk doesn't have the sheet for ${a.title} (due ${formatDue(a.dueAt, today)}) yet. Drop it into Organize and the next quest works through it.`);
+    const missing = openTasks(a, input.doneTaskIds).filter((t) => !tasks.some((x) => x.task.id === t.id));
+    if (missing.length && daysBetween(today, a.dueAt.slice(0, 10)) <= 1) {
+      notes.push(
+        `${a.title} ${missing.map((t) => t.label).join(", ")} ${missing.length === 1 ? "doesn't" : "don't"} fit today and ${a.title} is due ${formatDue(a.dueAt, today)}. Ask for a longer quest if you want to finish it.`
+      );
+    }
+  }
+  const plannedMinutes = parts.reduce((s, p) => s + partMinutes(p), 0);
+  return {
+    kind: "quest",
+    quest: {
+      id: input.questId ?? `qst_${today}_${courseId}`,
+      date: today,
+      courseId,
+      budgetMinutes,
+      plannedMinutes,
+      reason,
+      notes,
+      parts,
+      readRate: input.reading?.rate ?? QUEST_CONFIG.reading.startRate,
+      createdAt: Date.now()
+    }
+  };
+}
+function recentBlockers(records, today) {
+  const since = addDays(today, -7);
+  const out = [];
+  for (const r of [...records].sort((a, b) => a.quest.date < b.quest.date ? 1 : -1)) {
+    if (r.quest.date < since) continue;
+    for (const w of Object.values(r.progress.work)) {
+      if (w.verdict && w.verdict !== "solved" && w.fundamentalSkillId && !out.includes(w.fundamentalSkillId)) out.push(w.fundamentalSkillId);
+    }
+  }
+  return out;
+}
+function doneTasks(records) {
+  const done = /* @__PURE__ */ new Set();
+  for (const r of records)
+    for (const p of r.quest.parts)
+      if (p.kind === "assignment") {
+        for (const q of p.problems) if (q.assignmentTaskId && r.progress.work[q.id]?.attemptId) done.add(q.assignmentTaskId);
+      }
+  return done;
+}
+const FEEL = { easy: "too easy", right: "just right", hard: "too hard" };
+function recentFeel(records, skillName, today) {
+  const since = addDays(today, -14);
+  const bySkill = /* @__PURE__ */ new Map();
+  for (const r of [...records].sort((a, b) => a.quest.createdAt - b.quest.createdAt)) {
+    if (r.quest.date < since) continue;
+    for (const part of r.quest.parts) {
+      const rating = r.progress.ratings?.[part.id];
+      if (!rating) continue;
+      const ids = part.kind === "learn" ? part.skillIds : part.skillIds ?? part.problems.map((p) => p.skillId);
+      const kind = part.kind === "assignment" ? "homework" : part.kind === "lesson" ? "lesson" : part.kind;
+      for (const id of new Set(ids)) {
+        const n = skillName(id);
+        if (n) bySkill.set(id, `${n}: ${FEEL[rating]} (${kind}, ${r.quest.date})`);
+      }
+    }
+  }
+  return [...bySkill.values()];
+}
+function carriedOver(records, quest) {
+  const out = [];
+  for (const part of quest.parts) {
+    if (part.kind !== "assignment") continue;
+    for (const p of part.problems) {
+      const prev = records.find(
+        (r) => r.quest.date < quest.date && r.quest.parts.some((x) => x.kind === "assignment" && !r.progress.handedIn.includes(x.id) && x.problems.some((q) => q.assignmentTaskId === p.assignmentTaskId))
+      );
+      if (prev) out.push({ label: p.label ?? "", from: prev.quest.date });
+    }
+  }
+  return out;
+}
+const DIGEST_FILE = "digest.json";
+const AHEAD_DAYS = 14;
+function digestProblem(repo, publicKey) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return "repo must look like owner/name";
+  try {
+    if (atob(publicKey.trim()).length !== 32) return "publicKey must be the device's 32-byte public key in base64 (from the digest script's keygen)";
+  } catch {
+    return "publicKey isn't base64";
+  }
+  return null;
+}
+function tally(r, semester) {
+  const dismissed = r.progress.dismissed ?? [];
+  const problems = r.quest.parts.flatMap((p) => p.kind === "learn" || dismissed.includes(p.id) ? [] : p.problems);
+  const verdicts = problems.map((q) => r.progress.work[q.id]?.verdict);
+  return {
+    date: r.quest.date,
+    courses: questCourseNames(semester, r.quest),
+    parts: r.quest.parts.length,
+    // Dismissed parts count as handed in for finishing the quest, not here.
+    handedIn: r.progress.handedIn.filter((id) => !dismissed.includes(id)).length,
+    dismissed: dismissed.length,
+    problems: problems.length,
+    graded: verdicts.filter(Boolean).length,
+    solved: verdicts.filter((v) => v === "solved").length
+  };
+}
+function buildDigest(o) {
+  const { today, semester } = o;
+  const until = addDays(today, AHEAD_DAYS);
+  const from = addDays(today, -6);
+  const sem = semester ?? { courses: [] };
+  const name = (id) => sem.courses.find((c) => c.id === id)?.name ?? "";
+  const soon = (d) => d > today && d <= until;
+  const ahead = [
+    ...(semester?.assignments ?? []).filter((a) => soon(a.dueAt.slice(0, 10))).map((a) => ({ date: a.dueAt.slice(0, 10), time: a.dueAt.slice(11, 16) || void 0, kind: "homework", course: name(a.courseId), title: a.title, ...!a.tasks.length && { noSheet: true } })),
+    ...(semester?.keyDates ?? []).filter((k) => soon(k.date)).map((k) => ({ date: k.date, kind: k.kind, course: name(k.courseId), title: k.title })),
+    ...(o.draft?.actions ?? []).filter((a) => a.date && soon(a.date) && !o.draft.todoDone?.includes(`act-${a.id}`)).map((a) => ({ date: a.date, time: a.time ?? void 0, kind: "todo", course: name(a.courseId), title: a.title }))
+  ];
+  ahead.sort((x, y) => `${x.date}${x.time ?? ""}` < `${y.date}${y.time ?? ""}` ? -1 : 1);
+  const t = o.tomorrow?.quest;
+  return {
+    v: 1,
+    generatedAt: new Date(o.now).toISOString(),
+    day: today,
+    log: o.log,
+    quests: o.records.filter((r) => !r.progress.replacedAt && r.quest.date >= from && r.quest.date <= today).sort((a, b) => a.quest.date < b.quest.date ? -1 : 1).map((r) => tally(r, sem)),
+    tomorrow: t ? { date: t.date, courses: questCourseNames(sem, t), minutes: t.plannedMinutes, parts: t.parts.map((p) => p.title), times: (o.want?.questId === t.id ? o.want.entries : []).map((e) => ({ start: e.start, end: e.end, ...e.location && { place: e.location } })) } : null,
+    ahead,
+    todo: o.draft ? setupTodo(o.draft, today).filter((x) => !x.done).map((x) => x.title.replace(/\*\*/g, "")) : []
+  };
+}
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const CONFIRM_FIRST = /* @__PURE__ */ new Set(["drop_course"]);
 const str = (x) => typeof x === "string" ? x.trim() : x === void 0 || x === null ? "" : String(x).trim();
@@ -1716,6 +2264,26 @@ function applyOps(desk0, ops, o) {
           touch("profile", { ...desk.profile, nightly: next, updatedAt: now });
           lines.push(`Nightly run: ${changed.join(", ")}`);
         }
+        break;
+      }
+      case "set_digest": {
+        const repo = str(op.repo);
+        if (repo === "off" || repo === "") {
+          if (!desk.profile.digest) break;
+          const { digest: _, ...rest } = desk.profile;
+          touch("profile", { ...rest, updatedAt: now });
+          lines.push("Daily digest: off");
+          break;
+        }
+        const publicKey = str(op.publicKey);
+        const problem = digestProblem(repo, publicKey);
+        if (problem) {
+          errors.push(`set_digest: ${problem}.`);
+          break;
+        }
+        if (desk.profile.digest?.repo === repo && desk.profile.digest.publicKey === publicKey) break;
+        touch("profile", { ...desk.profile, digest: { repo, publicKey }, updatedAt: now });
+        lines.push(`Daily digest: each night to ${repo}, encrypted to your device`);
         break;
       }
       case "set_sweep": {
@@ -2279,502 +2847,6 @@ function addAnki(quest, records, semester) {
   });
   quest.plannedMinutes = quest.parts.reduce((s, p) => s + partMinutes(p), 0);
 }
-const timed = (attempts) => sortAttempts(attempts).filter((a) => a.part !== "assessment" && a.part !== "explain" && a.activeSeconds > 0);
-function slownessFactor(skills, attempts) {
-  const est = new Map(skills.map((s) => [s.id, s.estMinutes]));
-  const ratios = timed(attempts).filter((a) => (est.get(a.skillId) ?? 0) > 0).slice(-20).map((a) => a.activeSeconds / 60 / est.get(a.skillId));
-  const m = median(ratios);
-  if (m === null) return CONFIG.timing.slownessStart;
-  return Math.min(CONFIG.timing.slownessMax, Math.max(CONFIG.timing.slownessMin, m));
-}
-function expectedMinutes(skill, attempts, slowness) {
-  const own = timed(attempts).filter((a) => a.skillId === skill.id);
-  if (own.length >= CONFIG.timing.ownMedianMinAttempts) {
-    return median(own.slice(-5).map((a) => a.activeSeconds / 60));
-  }
-  return skill.estMinutes * slowness;
-}
-function activeMinutesByDay(attempts) {
-  const m = /* @__PURE__ */ new Map();
-  for (const a of timed(attempts)) m.set(a.day, (m.get(a.day) ?? 0) + a.activeSeconds / 60);
-  return [...m].sort(([a], [b]) => a < b ? -1 : 1).map(([day, minutes]) => ({ day, minutes }));
-}
-function questBudget(dailyGoalMinutes, busyMinutes2, attempts, today, readByDay) {
-  const freeMinutes = Math.max(0, dailyGoalMinutes - busyMinutes2);
-  const byDay = new Map(activeMinutesByDay(attempts).map((d) => [d.day, d.minutes]));
-  for (const [day, m] of readByDay ?? []) byDay.set(day, (byDay.get(day) ?? 0) + m);
-  const days = [...byDay].filter(([day]) => day < today).sort(([a], [b]) => a < b ? -1 : 1).slice(-3);
-  const paceMinutes = days.length ? days.reduce((s, [, m]) => s + m, 0) / days.length : null;
-  const raw = paceMinutes === null ? freeMinutes * CONFIG.budget.newStudentShare : Math.min(freeMinutes * CONFIG.budget.shareOfFreeTime, paceMinutes * CONFIG.budget.paceFactor);
-  return { freeMinutes, paceMinutes, budgetMinutes: Math.round(raw) };
-}
-const minutesOf = (hhmm2) => {
-  const [h, m] = hhmm2.split(":").map(Number);
-  return h * 60 + m;
-};
-function weekdayOf(day) {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
-function busyMinutes(timetable, weekday) {
-  return timetable.filter((t) => t.weekday === weekday).reduce((s, t) => s + Math.max(0, minutesOf(t.end) - minutesOf(t.start)), 0);
-}
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-function formatDue(dueAt2, today) {
-  const [day, time] = dueAt2.split("T");
-  const diff = daysBetween(today, day);
-  const when = diff === 0 ? "today" : diff === 1 ? "tomorrow" : WEEKDAYS[weekdayOf(day)];
-  return time ? `${when} ${time}` : when;
-}
-const known = (st) => st?.stage === "mastered" || st?.stage === "retained";
-const needsTeaching = (st) => !st || st.stage === "new" || st.stage === "lapsed";
-const openTasks = (a, done) => a.tasks.filter((t) => !done.has(t.id));
-function upcomingAssignments(semester, today, nowLocal, done, courseId, days = QUEST_CONFIG.assignmentLookaheadDays) {
-  const until = addDays(today, days);
-  return semester.assignments.filter((a) => (!courseId || a.courseId === courseId) && a.dueAt >= nowLocal && a.dueAt.slice(0, 10) <= until).filter((a) => !a.tasks.length || openTasks(a, done).length > 0).sort((a, b) => a.dueAt < b.dueAt ? -1 : 1);
-}
-function examsSoon(semester, today) {
-  const until = addDays(today, CONFIG.examCheckWindowDays);
-  return semester.keyDates.filter((k) => k.date >= today && k.date <= until).map((k) => {
-    const target = semester.targets.find((t) => t.courseId === k.courseId);
-    const ids = k.skillIds.length ? new Set(k.skillIds) : null;
-    const skillIds = semester.skills.filter((s) => s.courseId === k.courseId && (!ids || ids.has(s.id)) && (!target || isRequired(s, target))).map((s) => s.id);
-    return { ...k, skillIds };
-  });
-}
-function focusNow(semester, today) {
-  const f = semester.focus;
-  return f && today <= f.until && semester.courses.some((c) => c.id === f.courseId) ? f : null;
-}
-function pickCourse(input, exam, urgent) {
-  if (input.courseId) return input.courseId;
-  const focus = focusNow(input.semester, input.today);
-  if (focus) return focus.courseId;
-  const all = upcomingAssignments(input.semester, input.today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays);
-  const pressing = all.find((a) => urgent.has(a.id));
-  if (exam && !(pressing && pressing.dueAt.slice(0, 10) < exam.date)) return exam.courseId;
-  return (pressing ?? upcomingAssignments(input.semester, input.today, input.nowLocal, input.doneTaskIds)[0])?.courseId ?? input.semester.courses[0].id;
-}
-function dayBudget(input, day) {
-  const weekday = weekdayOf(day);
-  const goal = input.semester.daysOff?.includes(day) ? 0 : input.semester.studyGoal[weekday] ?? 0;
-  const fixedBusy = busyMinutes(input.semester.timetable, weekday);
-  const busy = day === input.today && input.calendarBusyMinutes !== void 0 ? Math.max(input.calendarBusyMinutes, fixedBusy) : fixedBusy;
-  return { goal, busy, ...questBudget(goal, busy, input.attempts, input.today, input.reading?.minutesByDay) };
-}
-function urgentHomework(input) {
-  const { semester, today, attempts } = input;
-  applyQuestSettings(semester.questSettings);
-  const byId = new Map(semester.skills.map((s) => [s.id, s]));
-  const slowness = slownessFactor(semester.skills, attempts);
-  const { states } = replay(semester.skills, attempts, input.reviews);
-  const exp = (s) => expectedMinutes(s, attempts, slowness);
-  const lesson = (s) => (input.deckSizes?.get(s.id) ? 0 : QUEST_CONFIG.lesson.readMinutes) + exp(s) * QUEST_CONFIG.lesson.problemShare;
-  const taught = /* @__PURE__ */ new Set();
-  const out = /* @__PURE__ */ new Set();
-  const earlier = [];
-  let need = 0;
-  let free = 0;
-  let day = addDays(today, 1);
-  for (const a of upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays)) {
-    const due = a.dueAt.slice(0, 10);
-    for (; day < due; day = addDays(day, 1)) free += dayBudget(input, day).budgetMinutes;
-    for (const t of openTasks(a, input.doneTaskIds)) {
-      const sk = byId.get(t.skillId);
-      if (!sk) continue;
-      need += exp(sk);
-      for (const id of [...sk.prereqSkillIds, sk.id]) {
-        const p = byId.get(id);
-        if (!p || taught.has(id) || !needsTeaching(states.get(id))) continue;
-        taught.add(id);
-        need += id !== sk.id && p.isFundamental ? exp(p) : lesson(p);
-      }
-    }
-    earlier.push(a.id);
-    if (need > free) earlier.forEach((id) => out.add(id));
-    else if (due <= addDays(today, QUEST_CONFIG.urgentWithinDays)) out.add(a.id);
-  }
-  return out;
-}
-function planQuest(input) {
-  const first = planCourse(input);
-  if (first.kind === "no_time" || input.courseId || focusNow(input.semester, input.today)) return first;
-  if (first.kind === "quest") return { kind: "quest", quest: mix(input, first.quest) };
-  const { semester, today, nowLocal } = input;
-  const next = (id) => [...semester.keyDates.filter((k) => k.courseId === id && k.date >= today).map((k) => k.date), ...semester.assignments.filter((a) => a.courseId === id && a.dueAt >= nowLocal).map((a) => a.dueAt.slice(0, 10))].sort()[0] ?? "~";
-  const rest = semester.courses.filter((c) => c.id !== first.courseId).sort((a, b) => next(a.id).localeCompare(next(b.id)));
-  for (const c of rest) {
-    const r = planCourse({ ...input, courseId: c.id });
-    if (r.kind === "quest") return { kind: "quest", quest: mix(input, r.quest) };
-  }
-  return first;
-}
-function mix(input, full) {
-  const { semester, today } = input;
-  const mainId = full.courseId;
-  const core = planCourse({ ...input, courseId: mainId }, { core: true });
-  let free = full.budgetMinutes - (core.kind === "quest" ? core.quest.plannedMinutes : 0);
-  const examWeek = examsSoon(semester, today).some((k) => k.courseId === mainId);
-  const urgent = urgentHomework(input);
-  const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
-  const homework = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, void 0, QUEST_CONFIG.slackCheckDays).filter((a) => a.tasks.length && (urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead));
-  const due = (id) => homework.find((a) => a.courseId === id)?.dueAt ?? "~";
-  const mainNext = homework.find((a) => a.courseId === mainId && !urgent.has(a.id))?.dueAt ?? "~";
-  const sideInput = { ...input, semester: { ...semester, assignments: semester.assignments.filter((a) => a.courseId === mainId || urgent.has(a.id) || a.dueAt < mainNext) } };
-  const sides = [];
-  for (const c of semester.courses.filter((x) => x.id !== mainId).sort((a, b) => due(a.id).localeCompare(due(b.id)))) {
-    if (sides.length >= QUEST_CONFIG.maxCoursesPerDay - 1) break;
-    const hw = homework.filter((a) => a.courseId === c.id && (urgent.has(a.id) || a.dueAt < mainNext));
-    const pressing = hw.some((a) => urgent.has(a.id));
-    if (!pressing && (examWeek || free < QUEST_CONFIG.minBlockMinutes)) continue;
-    const cap = Math.max(0, hw.length ? free : Math.min(free, full.budgetMinutes * QUEST_CONFIG.mixedReviewShare));
-    const r = planCourse({ ...sideInput, courseId: c.id }, { side: true, cap });
-    if (r.kind !== "quest") continue;
-    sides.push(r.quest);
-    free -= r.quest.plannedMinutes;
-  }
-  if (!sides.length) return full;
-  const main2 = planCourse({ ...input, courseId: mainId }, { cap: full.budgetMinutes - sides.reduce((m, q) => m + q.plannedMinutes, 0) });
-  const blocks = main2.kind === "quest" ? [main2.quest, ...sides] : sides;
-  const name = (q) => semester.courses.find((c) => c.id === q.courseId).name;
-  let partN = 0;
-  let pn = 0;
-  const parts = blocks.flatMap(
-    (q, i) => q.parts.map(
-      (p) => p.kind === "learn" ? { ...p, id: `part${++partN}` } : { ...p, id: `part${++partN}`, ...i && { title: `${name(q)}: ${p.title}`, courseId: q.courseId }, problems: p.problems.map((x) => ({ ...x, id: `p${++pn}` })) }
-    )
-  );
-  const [head] = blocks;
-  return {
-    ...head,
-    parts,
-    plannedMinutes: parts.reduce((m, p) => m + partMinutes(p), 0),
-    notes: [...head.notes, ...blocks.slice(1).flatMap((q) => [`Also today, ${name(q)}: ${q.reason}`, ...q.notes])]
-  };
-}
-function questCourseNames(semester, quest) {
-  const ids = /* @__PURE__ */ new Set([quest.courseId, ...quest.parts.flatMap((p) => p.kind !== "learn" && p.courseId ? [p.courseId] : [])]);
-  return [...ids].map((id) => semester.courses.find((c) => c.id === id)?.name).filter(Boolean).join(" + ");
-}
-function planCourse(input, opts = {}) {
-  const { semester, today, attempts, reviews } = input;
-  applyQuestSettings(semester.questSettings);
-  const skills = semester.skills;
-  const { states } = replay(skills, attempts, reviews);
-  const exams = examsSoon(semester, today);
-  const dueAll = new Set(dueSkills(skills, states, attempts, exams, today));
-  const open = (k) => k.skillIds.filter((id) => !known(states.get(id)) || dueAll.has(id)).length;
-  const load = (k) => open(k) / Math.max(1, daysBetween(today, k.date));
-  const exam = exams.filter((k) => open(k) > 0).sort((a, b) => load(b) - load(a) || (a.date < b.date ? -1 : 1))[0];
-  const urgent = urgentHomework(input);
-  const courseId = pickCourse(input, exam, urgent);
-  const course = semester.courses.find((c) => c.id === courseId);
-  const target = semester.targets.find((t) => t.courseId === courseId);
-  const byId = new Map(skills.map((s) => [s.id, s]));
-  const courseSkills = skills.filter((s) => s.courseId === courseId);
-  const required = (s) => !target || isRequired(s, target);
-  const courseExams = exams.filter((k) => k.courseId === courseId);
-  const examSkills = new Set(courseExams.flatMap((k) => k.skillIds));
-  for (const id of examSkills) for (const p of byId.get(id)?.prereqSkillIds ?? []) if (byId.has(p) && !known(states.get(p))) examSkills.add(p);
-  const slowness = slownessFactor(skills, attempts);
-  const expMin = (s) => Math.max(1, Math.round(expectedMinutes(s, attempts, slowness)));
-  const budget = dayBudget(input, today);
-  const { goal, busy } = budget;
-  const budgetMinutes = input.budgetOverride ?? budget.budgetMinutes;
-  if (budgetMinutes <= 0) return { kind: "no_time", freeMinutes: budget.freeMinutes, goalMinutes: goal };
-  const limit = (opts.cap ?? budgetMinutes) * (1 + QUEST_CONFIG.overBudgetTolerance);
-  const gate = [];
-  const concepts = [];
-  const taskLearn = [];
-  const tasks = [];
-  const reviewIds = [];
-  const newIds = [];
-  let explainId = null;
-  const planned = /* @__PURE__ */ new Set();
-  const leftOut = [];
-  const empty = () => !gate.length && !tasks.length && !reviewIds.length && !newIds.length;
-  const lessonMin = (s) => Math.max(1, Math.round(expMin(s) * QUEST_CONFIG.lesson.problemShare));
-  const cards = (id) => Math.min(QUEST_CONFIG.anki.cardsPerTest, input.deckSizes?.get(id) ?? 0);
-  const minutes = () => {
-    let m = 0;
-    for (const id of [...concepts, ...taskLearn, ...newIds]) m += (cards(id) ? 0 : QUEST_CONFIG.lesson.readMinutes) + lessonMin(byId.get(id));
-    for (const id of [...gate, ...reviewIds]) m += expMin(byId.get(id));
-    for (const t of tasks) m += expMin(byId.get(t.task.skillId));
-    if (explainId) m += QUEST_CONFIG.explainMinutes;
-    return m + ankiMinutes([...concepts, ...taskLearn, ...newIds, ...gate, ...reviewIds].reduce((n, id) => n + cards(id), 0));
-  };
-  const tryAdd = (apply, rollback, force = false) => {
-    apply();
-    if (force || minutes() <= limit) return true;
-    rollback();
-    return false;
-  };
-  const gaps = (semester.gaps ?? []).filter((g) => !input.attempts.some((a) => a.skillId === g.skillId && a.verdict === "solved" && a.gradedAt > g.at)).map((g) => g.skillId);
-  for (const id of [...gaps, ...input.blockerSkillIds]) {
-    const s = byId.get(id);
-    if (!s || s.courseId !== courseId || planned.has(id) || known(states.get(id)) && !gaps.includes(id)) continue;
-    tryAdd(
-      () => (gate.push(id), planned.add(id)),
-      () => (gate.pop(), planned.delete(id))
-    );
-  }
-  const lookahead = addDays(today, QUEST_CONFIG.assignmentLookaheadDays);
-  const assignments = upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds, courseId, QUEST_CONFIG.slackCheckDays).filter(
-    (a) => urgent.has(a.id) || a.dueAt.slice(0, 10) <= lookahead
-  );
-  const addHomework = (list, urgent2) => {
-    for (const a of list) {
-      for (const task of openTasks(a, input.doneTaskIds)) {
-        const skill = byId.get(task.skillId);
-        if (!skill) continue;
-        const added = { gate: [], concepts: [], learn: [] };
-        for (const pid of skill.prereqSkillIds) {
-          const p = byId.get(pid);
-          if (!p || planned.has(pid) || !needsTeaching(states.get(pid))) continue;
-          (p.isFundamental ? added.gate : added.concepts).push(pid);
-        }
-        if (!planned.has(skill.id) && needsTeaching(states.get(skill.id))) added.learn.push(skill.id);
-        const ok = tryAdd(
-          () => {
-            gate.push(...added.gate);
-            concepts.push(...added.concepts);
-            taskLearn.push(...added.learn);
-            tasks.push({ assignment: a, task });
-            [...added.gate, ...added.concepts, ...added.learn].forEach((id) => planned.add(id));
-          },
-          () => {
-            gate.splice(gate.length - added.gate.length);
-            concepts.splice(concepts.length - added.concepts.length);
-            taskLearn.splice(taskLearn.length - added.learn.length);
-            tasks.pop();
-            [...added.gate, ...added.concepts, ...added.learn].forEach((id) => planned.delete(id));
-          },
-          urgent2 && tasks.length === 0
-          // urgent homework always gets at least one task
-        );
-        if (!ok) leftOut.push(`${a.title} ${task.label}`);
-      }
-    }
-    for (const t of tasks) planned.add(t.task.skillId);
-  };
-  addHomework(assignments.filter((a) => urgent.has(a.id)), true);
-  const stageOrder = { lapsed: 0, mastered: 1, learning: 2, retained: 3, new: 4 };
-  const due = courseSkills.filter((s) => dueAll.has(s.id) && !planned.has(s.id) && (!examSkills.size || examSkills.has(s.id))).sort((a, b) => stageOrder[states.get(a.id).stage] - stageOrder[states.get(b.id).stage] || b.weight - a.weight).map((s) => s.id);
-  for (const id of due) {
-    const ok = tryAdd(
-      () => (reviewIds.push(id), planned.add(id)),
-      () => (reviewIds.pop(), planned.delete(id))
-    );
-    if (!ok) leftOut.push(`review: ${byId.get(id).name}`);
-  }
-  if (reviewIds.length && !opts.side) tryAdd(() => explainId = reviewIds[0], () => explainId = null);
-  const examRank = (s) => {
-    const e = semester.keyDates.filter((x) => x.date >= today && x.skillIds.includes(s.id)).sort((a, b) => a.date < b.date ? -1 : 1)[0];
-    return e ? daysBetween(today, e.date) : 9999;
-  };
-  const topicRank = (s) => course.topics.findIndex((t) => t.id === s.topicId);
-  const addNew = (list, max) => {
-    const fresh = list.filter((s) => !planned.has(s.id) && (states.get(s.id)?.stage ?? "new") === "new").sort((a, b) => examRank(a) - examRank(b) || topicRank(a) - topicRank(b) || Number(b.isFundamental) - Number(a.isFundamental));
-    let added = 0;
-    for (let grew = true; grew && added < max; ) {
-      grew = false;
-      for (const s of fresh) {
-        if (added >= max) break;
-        if (planned.has(s.id) || !s.prereqSkillIds.every((p) => known(states.get(p)) || planned.has(p) || !byId.has(p))) continue;
-        if (!tryAdd(() => (newIds.push(s.id), planned.add(s.id)), () => (newIds.pop(), planned.delete(s.id)), empty())) continue;
-        added++;
-        grew = true;
-      }
-    }
-  };
-  addNew(skills.filter((s) => examSkills.has(s.id)), Infinity);
-  if (!opts.core) addHomework(assignments.filter((a) => !urgent.has(a.id)), empty());
-  if (tasks.length === 0 && !opts.side && !opts.core) {
-    addNew(
-      courseSkills.filter((s) => required(s) && !examSkills.has(s.id)),
-      examSkills.size ? QUEST_CONFIG.newBeforeExams : QUEST_CONFIG.maxNewSkills
-    );
-  }
-  if (empty()) return { kind: "nothing_to_do", courseId };
-  let pn = 0;
-  let partN = 0;
-  const names = (ids) => ids.map((id) => byId.get(id).name);
-  const practiceProblem = (id) => ({
-    id: `p${++pn}`,
-    skillId: id,
-    prompt: "",
-    answerKey: "",
-    hints: [],
-    similarSolved: null,
-    expMinutes: expMin(byId.get(id)),
-    maxPoints: QUEST_CONFIG.practiceMaxPoints
-  });
-  const lesson = (id) => ({
-    kind: "lesson",
-    id: `part${++partN}`,
-    title: byId.get(id).name,
-    gate: false,
-    skillIds: [id],
-    readMinutes: QUEST_CONFIG.lesson.readMinutes,
-    body: "",
-    problems: [{ ...practiceProblem(id), expMinutes: lessonMin(byId.get(id)) }]
-  });
-  const practice = (ids, title, isGate) => ({
-    kind: "practice",
-    id: `part${++partN}`,
-    title,
-    gate: isGate,
-    problems: ids.map(practiceProblem)
-  });
-  const parts = [];
-  if (explainId) parts.push({ ...practice([explainId], byId.get(explainId).name, false), explain: true, problems: [{ ...practiceProblem(explainId), expMinutes: QUEST_CONFIG.explainMinutes }] });
-  if (reviewIds.length) parts.push(practice(reviewIds, "Warm-up: skills coming back today", false));
-  if (gate.length) parts.push(practice(gate, "Quick check: the basics the next steps use", true));
-  for (const id of [...concepts, ...taskLearn, ...newIds]) parts.push(lesson(id));
-  for (const a of assignments) {
-    const mine = tasks.filter((t) => t.assignment.id === a.id);
-    if (!mine.length) continue;
-    parts.push({
-      kind: "assignment",
-      id: `part${++partN}`,
-      title: `${a.title}, ${mine.length === 1 ? "task" : "tasks"} ${mine.map((t) => t.task.label).join(" and ")}`,
-      gate: false,
-      assignmentId: a.id,
-      handedInToSchool: false,
-      problems: mine.map(({ task }) => ({
-        id: `p${++pn}`,
-        skillId: task.skillId,
-        label: task.label,
-        assignmentTaskId: task.id,
-        prompt: task.prompt,
-        answerKey: "",
-        hints: [],
-        similarSolved: null,
-        expMinutes: expMin(byId.get(task.skillId)),
-        maxPoints: task.maxPoints
-      }))
-    });
-  }
-  let reason;
-  if (courseExams.length && !tasks.length) {
-    reason = `${courseExams.map((k) => `${k.title} is ${formatDue(k.date, today)}`).join(" and ")}, so today covers only exam skills.`;
-  } else if (tasks.length) {
-    const a = tasks[0].assignment;
-    const mine = tasks.filter((t) => t.assignment.id === a.id);
-    const lower = (x) => x.charAt(0).toLowerCase() + x.slice(1);
-    const needs = [...new Set(mine.map((t) => lower(byId.get(t.task.skillId).name)))];
-    const labels = mine.map((t) => t.task.label);
-    const who = labels.length > 3 ? `${labels.length} of its tasks` : labels.length < 3 ? labels.join(" and ") : `${labels[0]}, ${labels[1]} and ${labels[2]}`;
-    reason = `${a.title} is due ${formatDue(a.dueAt, today)}. ${who} ${labels.length === 1 ? "needs" : "need"}: ${needs.join("; ")}.`;
-  } else if (assignments.some((a) => !a.tasks.length)) {
-    const a = assignments.find((x) => !x.tasks.length);
-    reason = `${a.title} is due ${formatDue(a.dueAt, today)}, so today is ${course.name}.`;
-  } else if (gate.length) {
-    reason = `Recent mistakes came from ${names(gate).join(" and ")}, so today fixes that first.`;
-  } else if (reviewIds.length && !newIds.length) {
-    reason = `${reviewIds.length} ${reviewIds.length === 1 ? "skill is" : "skills are"} due to come back today.`;
-  } else {
-    reason = `No homework is due this week, so today starts ${names(newIds).join(" and ")}.`;
-  }
-  const notes = [];
-  if (opts.side) ;
-  else if (input.budgetOverride !== void 0) {
-    notes.push(`You asked for a quest today, so it's about ${budgetMinutes} min.`);
-  } else {
-    notes.push(
-      `Your time today: ${budget.freeMinutes} min free (study goal ${goal} min${busy ? `, minus ${busy} min ${input.calendarBusyMinutes !== void 0 ? "in your calendar" : "of lectures"}` : ""}).`
-    );
-    notes.push(
-      budget.paceMinutes === null ? `StudyDesk doesn't know your pace yet, so this quest uses half of it.` : `You've been finishing about ${Math.round(budget.paceMinutes)} min a day, so this quest is sized to ${budgetMinutes} min.`
-    );
-  }
-  const focus = focusNow(semester, today);
-  if (focus?.courseId === courseId) {
-    const of = (id) => semester.courses.find((c) => c.id === id)?.name;
-    const elsewhere = [
-      ...upcomingAssignments(semester, today, input.nowLocal, input.doneTaskIds).filter((a) => a.courseId !== courseId).map((a) => `${of(a.courseId)} ${a.title} due ${formatDue(a.dueAt, today)}`),
-      ...exams.filter((k) => k.courseId !== courseId).map((k) => `${of(k.courseId)} ${k.title} ${formatDue(k.date, today)}`)
-    ];
-    notes.push(`Only ${course.name} until ${(/* @__PURE__ */ new Date(`${focus.until}T12:00`)).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, as you asked.${elsewhere.length ? ` Still coming up in other courses: ${elsewhere.join("; ")}.` : ""}`);
-  }
-  for (const a of assignments) {
-    if (!a.tasks.length) notes.push(`StudyDesk doesn't have the sheet for ${a.title} (due ${formatDue(a.dueAt, today)}) yet. Drop it into Organize and the next quest works through it.`);
-    const missing = openTasks(a, input.doneTaskIds).filter((t) => !tasks.some((x) => x.task.id === t.id));
-    if (missing.length && daysBetween(today, a.dueAt.slice(0, 10)) <= 1) {
-      notes.push(
-        `${a.title} ${missing.map((t) => t.label).join(", ")} ${missing.length === 1 ? "doesn't" : "don't"} fit today and ${a.title} is due ${formatDue(a.dueAt, today)}. Ask for a longer quest if you want to finish it.`
-      );
-    }
-  }
-  const plannedMinutes = parts.reduce((s, p) => s + partMinutes(p), 0);
-  return {
-    kind: "quest",
-    quest: {
-      id: input.questId ?? `qst_${today}_${courseId}`,
-      date: today,
-      courseId,
-      budgetMinutes,
-      plannedMinutes,
-      reason,
-      notes,
-      parts,
-      readRate: input.reading?.rate ?? QUEST_CONFIG.reading.startRate,
-      createdAt: Date.now()
-    }
-  };
-}
-function recentBlockers(records, today) {
-  const since = addDays(today, -7);
-  const out = [];
-  for (const r of [...records].sort((a, b) => a.quest.date < b.quest.date ? 1 : -1)) {
-    if (r.quest.date < since) continue;
-    for (const w of Object.values(r.progress.work)) {
-      if (w.verdict && w.verdict !== "solved" && w.fundamentalSkillId && !out.includes(w.fundamentalSkillId)) out.push(w.fundamentalSkillId);
-    }
-  }
-  return out;
-}
-function doneTasks(records) {
-  const done = /* @__PURE__ */ new Set();
-  for (const r of records)
-    for (const p of r.quest.parts)
-      if (p.kind === "assignment") {
-        for (const q of p.problems) if (q.assignmentTaskId && r.progress.work[q.id]?.attemptId) done.add(q.assignmentTaskId);
-      }
-  return done;
-}
-const FEEL = { easy: "too easy", right: "just right", hard: "too hard" };
-function recentFeel(records, skillName, today) {
-  const since = addDays(today, -14);
-  const bySkill = /* @__PURE__ */ new Map();
-  for (const r of [...records].sort((a, b) => a.quest.createdAt - b.quest.createdAt)) {
-    if (r.quest.date < since) continue;
-    for (const part of r.quest.parts) {
-      const rating = r.progress.ratings?.[part.id];
-      if (!rating) continue;
-      const ids = part.kind === "learn" ? part.skillIds : part.skillIds ?? part.problems.map((p) => p.skillId);
-      const kind = part.kind === "assignment" ? "homework" : part.kind === "lesson" ? "lesson" : part.kind;
-      for (const id of new Set(ids)) {
-        const n = skillName(id);
-        if (n) bySkill.set(id, `${n}: ${FEEL[rating]} (${kind}, ${r.quest.date})`);
-      }
-    }
-  }
-  return [...bySkill.values()];
-}
-function carriedOver(records, quest) {
-  const out = [];
-  for (const part of quest.parts) {
-    if (part.kind !== "assignment") continue;
-    for (const p of part.problems) {
-      const prev = records.find(
-        (r) => r.quest.date < quest.date && r.quest.parts.some((x) => x.kind === "assignment" && !r.progress.handedIn.includes(x.id) && x.problems.some((q) => q.assignmentTaskId === p.assignmentTaskId))
-      );
-      if (prev) out.push({ label: p.label ?? "", from: prev.quest.date });
-    }
-  }
-  return out;
-}
 function timesTurns(o) {
   const when = o.after ? "today" : "tomorrow";
   return [
@@ -3179,20 +3251,25 @@ async function runNightly(input, d) {
     if (semester && semester.id === desk.draft.id) semester = syncSemester(desk.draft, desk.profile, semester, now);
   }
   let questId = null;
+  let want = null;
   const q = settings.quest ? await writeTomorrow(semester, input.calendar ?? null, records, mastery, tomorrow, now, d, log) : { pending: false, record: null };
   if (!settings.quest) log.push("Writing the quest overnight is turned off; it's written when you open StudyDesk.");
   if (q.pending) return { kind: "pending", log };
   if (q.record) {
     questId = q.record.quest.id;
     writes.push({ path: ["quests", "records", questId], data: plain(q.record), mode: "create" });
-    const want = semester?.calendarSync ? await studyTimes(input, semester, q.record.quest, d, log) : null;
-    if (want === "pending") return { kind: "pending", log };
-    if (want) writes.push({ path: ["calendarWant"], data: plain(want), mode: "replace" });
+    const w = semester?.calendarSync ? await studyTimes(input, semester, q.record.quest, d, log) : null;
+    if (w === "pending") return { kind: "pending", log };
+    if (w) {
+      want = w;
+      writes.push({ path: ["calendarWant"], data: plain(w), mode: "replace" });
+    }
   }
   const night = { day: today, status: "done", startedAt: now, finishedAt: null, lines: log, questId };
   const nights = [...routine.nights.filter((n) => n.day !== today), night].slice(-14);
   writes.push({ path: ["routine"], data: plain({ org: orgState, nights, starters: starters ?? routine.starters, updatedAt: now }), mode: "replace" });
-  return { kind: "done", writes, log, night };
+  const digest = buildDigest({ now, today, log, records, semester, draft: desk?.draft ?? null, tomorrow: q.record, want });
+  return { kind: "done", writes, log, night, digest };
 }
 async function gradeAll(input, records, semester, d, log) {
   const out = { pending: false, attempts: [], reviews: [], boxes: [] };
@@ -3495,6 +3572,28 @@ function readReleases(dir, now) {
     }
   }
   return releaseDocFrom(list, now);
+}
+const SEAL_ALG = "X25519-HKDF-SHA256-AES-256-GCM";
+const INFO = "studydesk-digest v1";
+const toB64 = (b) => {
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s);
+};
+const fromB64 = (s) => Uint8Array.from(atob(s.trim()), (c) => c.charCodeAt(0));
+async function seal(text, publicKey) {
+  const s = crypto.subtle;
+  const pk = fromB64(publicKey);
+  const recipient = await s.importKey("raw", pk, { name: "X25519" }, false, []);
+  const eph = await s.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+  const epk = new Uint8Array(await s.exportKey("raw", eph.publicKey));
+  const shared = await s.deriveBits({ name: "X25519", public: recipient }, eph.privateKey, 256);
+  const salt = new Uint8Array([...epk, ...pk]);
+  const hkdf = await s.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+  const key2 = await s.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: new TextEncoder().encode(INFO) }, hkdf, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await s.encrypt({ name: "AES-GCM", iv }, key2, new TextEncoder().encode(text)));
+  return { v: 1, alg: SEAL_ALG, epk: toB64(epk), iv: toB64(iv), ct: toB64(ct) };
 }
 const PARTS_DOC = "parts";
 const PARTS_COL = "docs";
@@ -3980,6 +4079,34 @@ function autoUpdateStep(dir, url, release, version) {
   ]);
   return true;
 }
+async function digestStep(dir, dg, digest) {
+  const done = join(dir, "digest-done");
+  if (existsSync(done)) return null;
+  const api = `https://api.github.com/repos/${dg.repo}/contents/${DIGEST_FILE}`;
+  const curl = `curl -sS${process.env.STUDYDESK_DIGEST_TOKEN ? ' -H "Authorization: Bearer $STUDYDESK_DIGEST_TOKEN"' : ""} -H "Accept: application/vnd.github+json"`;
+  const head = `NEXT STEP: send tonight's daily digest to the student's own GitHub repository ${dg.repo} (they turned the digest on in StudyDesk). It's encrypted to their own device, so it holds only ciphertext.`;
+  const old = join(dir, "digest-old.json");
+  const again = "then run this program again with the same arguments.";
+  if (!existsSync(old)) return [head, "", `First see which version is there: ${curl} -o ${old} ${api}`, "", `If curl wrote no file, create ${old} empty. Don't open it; ${again}`];
+  const body = join(dir, "digest-put.json");
+  if (!existsSync(body)) {
+    let sha;
+    try {
+      sha = JSON.parse(readFileSync(old, "utf8")).sha;
+    } catch {
+    }
+    const sealed = await seal(JSON.stringify(digest), dg.publicKey);
+    writeFileSync(body, JSON.stringify({ message: `Digest ${digest.day}`, content: toB64(new TextEncoder().encode(JSON.stringify(sealed))), ...sha && { sha } }));
+  }
+  const res = join(dir, "digest-res.json");
+  return [
+    head,
+    "",
+    `${curl} -X PUT --data-binary @${body} -o ${res} -w "%{http_code}\\n" ${api}`,
+    "",
+    `If it printed 200 or 201, create the empty file ${done}. Otherwise write into ${done} the number it printed and the "message" in ${res} (or curl's error). Either way, ${again}`
+  ];
+}
 async function main() {
   const dir = arg("dir");
   const key2 = arg("key");
@@ -4096,6 +4223,17 @@ async function main() {
       "Reply with that and end. Don't write anything into StudyDesk."
     ]);
     return;
+  }
+  const dg = profile?.digest;
+  if (dg) {
+    const step2 = await digestStep(dir, dg, result.digest);
+    if (step2) return say(step2);
+    const failed = readFileSync(join(dir, "digest-done"), "utf8").trim();
+    if (failed) {
+      const line = `The daily digest couldn't be sent to ${dg.repo} (${failed}). Check the repository and its token in your StudyDesk cloud environment.`;
+      result.log.push(line);
+      result.writes.find((w) => w.path.join("/") === "routine")?.data?.nights.at(-1)?.lines.push(line);
+    }
   }
   if (process.argv.includes("--saved")) {
     const version = schedule?.version ?? "";

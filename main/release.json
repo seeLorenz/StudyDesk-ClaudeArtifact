@@ -1,8 +1,8 @@
 {
   "version": "main",
   "branch": "main",
-  "notes": "Merge pull request #87 from seeLorenz/claude/nightly-2026-12-11-selection-menu",
+  "notes": "Merge pull request #88 from seeLorenz/claude/project-thread-nunics",
   "dataVersion": 1,
-  "builtAt": "2026-12-11T11:02:04.956Z",
-  "commit": "9293deca58d6486e85a9c7b0c695ca31a858c86c"
+  "builtAt": "2026-12-11T22:59:34.628Z",
+  "commit": "fa1d339ac05d12c81cb6d0fdfb035b23831dea31"
 }
