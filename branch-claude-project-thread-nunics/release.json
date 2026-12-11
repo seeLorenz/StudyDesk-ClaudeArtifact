@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-project-thread-nunics",
+  "branch": "claude/project-thread-nunics",
+  "notes": "Digest: keep tomorrow's quest when the night runs twice; drop committed pycache",
+  "dataVersion": 1,
+  "builtAt": "2026-12-11T23:52:59.243Z",
+  "commit": "464c561ca503d2e50592455c354a1bc54feefb57"
+}
