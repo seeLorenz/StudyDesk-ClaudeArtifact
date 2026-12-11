@@ -130,6 +130,10 @@ Both record what they wrote in `data/users/<uid>/calendarWritten` (the plan's ke
 - **Asking:** "Where do you study?" is pinned on To do for every student, like "Do you use Anki?", outside the daily limit. The StudyDesk chat ticks it off once answered.
 - *Rejected:* a fixed place field on the profile. Places change by day and by what's before ("library after lectures, home on Sundays"), which Claude reads from the student's own words; a field would need a form and still miss that. Also rejected: Claude choosing the part, since splitting minutes over blocks has one right answer.
 
+## Daily digest
+
+Students who turn it on get a short encrypted summary of the night sent to a device of their own: [digest.md](digest.md).
+
 ## Limits, for now
 
 - **Calendar data is live, read by the page.** Scheduled tasks the page creates can't use connectors, so the nightly run can't read Google Calendar itself. Instead, whenever StudyDesk is open the page reads the next 14 days of the calendar again (at most every 3 hours, and on each new day) and saves the busy minutes and timed events per day, plus every event as a dated line for the course check, in `data/users/<uid>/calendar`. The nightly run sizes tomorrow's quest from that latest read, with the weekly timetable as a floor, and its log says how old the read is. Only if tomorrow isn't covered by any read does it fall back to the weekly timetable alone. The page also reads today's calendar when it writes a quest itself.

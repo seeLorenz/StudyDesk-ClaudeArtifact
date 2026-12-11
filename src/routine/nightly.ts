@@ -26,10 +26,11 @@ import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentB
 import type { QuestRecord, Semester } from "../quests/types";
 import { claudeWriter, writeQuest } from "../quests/write";
 import { QUEST_CONFIG } from "../quests/config";
-import { busyLines, calendarWant, pickTimes, studyEntries } from "../quests/times";
+import { busyLines, calendarWant, pickTimes, studyEntries, type CalendarWant } from "../quests/times";
 import { applyShallow, applySweep, gradingFields, mergeGrading, outboxId, outboxOrder, type GradingOutbox, type OutboxDoc, type ShallowOutbox, type SweepOutbox } from "./apply";
 import { isPending, type DeferredAsk } from "./deferred";
 import { pickStarters } from "../chat/starters";
+import { buildDigest, type Digest } from "./digest";
 import { nextOrgState, parseShallow, shallowTurns, sweepsDue, type OrgState, type ShallowResult } from "./org";
 
 /** What the page keeps about the nightly schedule, on the student's profile. */
@@ -46,6 +47,8 @@ export type ScheduleInfo = {
   build?: string;
   /** The release the page runs ("v1.3", or "dev"), saved with build; the night only auto-updates a release. */
   version?: string;
+  /** The task prompt's version (PROMPT_VERSION in schedule.ts); missing: 1. */
+  prompt?: number;
   /** The student's "StudyDesk" environment the task runs in; missing: the hand-off's default environment. */
   environmentId?: string;
 };
@@ -119,7 +122,7 @@ export type Write = { path: string[]; data: Record<string, unknown>; mode: "crea
 
 export type NightResult =
   | { kind: "pending"; log: string[] }
-  | { kind: "done"; writes: Write[]; log: string[]; night: NightLog };
+  | { kind: "done"; writes: Write[]; log: string[]; night: NightLog; digest: Digest };
 
 const plain = <T>(x: T) => JSON.parse(JSON.stringify(x)) as Record<string, unknown>;
 
@@ -206,21 +209,26 @@ export async function runNightly(input: NightInput, d: DeferredAsk): Promise<Nig
 
   // ---- 3. Tomorrow's quest ----
   let questId: string | null = null;
+  let want: CalendarWant | null = null;
   const q = settings.quest ? await writeTomorrow(semester, input.calendar ?? null, records, mastery, tomorrow, now, d, log) : { pending: false, record: null };
   if (!settings.quest) log.push("Writing the quest overnight is turned off; it's written when you open StudyDesk.");
   if (q.pending) return { kind: "pending", log };
   if (q.record) {
     questId = q.record.quest.id;
     writes.push({ path: ["quests", "records", questId], data: plain(q.record), mode: "create" });
-    const want = semester?.calendarSync ? await studyTimes(input, semester, q.record.quest, d, log) : null;
-    if (want === "pending") return { kind: "pending", log };
-    if (want) writes.push({ path: ["calendarWant"], data: plain(want), mode: "replace" });
+    const w = semester?.calendarSync ? await studyTimes(input, semester, q.record.quest, d, log) : null;
+    if (w === "pending") return { kind: "pending", log };
+    if (w) {
+      want = w;
+      writes.push({ path: ["calendarWant"], data: plain(w), mode: "replace" });
+    }
   }
 
   const night: NightLog = { day: today, status: "done", startedAt: now, finishedAt: null, lines: log, questId };
   const nights = [...routine.nights.filter((n) => n.day !== today), night].slice(-14);
   writes.push({ path: ["routine"], data: plain({ org: orgState, nights, starters: starters ?? routine.starters, updatedAt: now } satisfies RoutineDoc), mode: "replace" });
-  return { kind: "done", writes, log, night };
+  const digest = buildDigest({ now, today, log, records, semester, draft: desk?.draft ?? null, tomorrow: q.record, want });
+  return { kind: "done", writes, log, night, digest };
 }
 
 // ---------- grading ----------

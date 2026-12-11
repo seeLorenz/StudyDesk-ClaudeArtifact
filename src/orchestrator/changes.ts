@@ -19,6 +19,7 @@ import type { Assignment, KeyDate, Semester, TimetableEntry } from "../quests/ty
 import { QUEST_SETTING_LIMITS, questSettingsNow } from "../quests/config";
 import type { Change, Operation } from "./types";
 import { nightlySettings } from "../routine/nightly";
+import { digestProblem } from "../routine/digest";
 
 export type Desk = { draft: SemesterDraft; profile: Profile };
 
@@ -573,6 +574,26 @@ export function applyOps(
           touch("profile", { ...desk.profile, nightly: next, updatedAt: now });
           lines.push(`Nightly run: ${changed.join(", ")}`);
         }
+        break;
+      }
+      case "set_digest": {
+        const repo = str(op.repo);
+        if (repo === "off" || repo === "") {
+          if (!desk.profile.digest) break;
+          const { digest: _, ...rest } = desk.profile;
+          touch("profile", { ...rest, updatedAt: now });
+          lines.push("Daily digest: off");
+          break;
+        }
+        const publicKey = str(op.publicKey);
+        const problem = digestProblem(repo, publicKey);
+        if (problem) {
+          errors.push(`set_digest: ${problem}.`);
+          break;
+        }
+        if (desk.profile.digest?.repo === repo && desk.profile.digest.publicKey === publicKey) break;
+        touch("profile", { ...desk.profile, digest: { repo, publicKey }, updatedAt: now });
+        lines.push(`Daily digest: each night to ${repo}, encrypted to your device`);
         break;
       }
       case "set_sweep": {

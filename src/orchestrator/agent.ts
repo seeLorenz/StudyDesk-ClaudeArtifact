@@ -12,6 +12,7 @@ import type { QuestRecord, Semester } from "../quests/types";
 import { addDays } from "../mastery/days";
 import { questSettingsNow } from "../quests/config";
 import { allHandedIn } from "../quests/handin";
+import { DIGEST_SETUP } from "../routine/digest";
 import type { Change, Job, Memory, OrchMessage, OrchState } from "./types";
 
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -105,6 +106,7 @@ export function deskSnapshot(i: SnapshotInput): string {
       unsortedFiles: unsortedList(draft.uploads, draft.zips),
       cloudSessions: i.cloudSessions,
       nightlyRun: i.nightly ?? "not set up (needs cloud sessions)",
+      dailyDigest: profile.digest ? `on, to ${profile.digest.repo}` : "off",
     },
     null,
     1,
@@ -124,6 +126,7 @@ What you do:
 - Dismissing: when the student says they don't want today's quest or a part of it (a message about "Dismiss: …" comes from the Dismiss button), call dismiss at once, then act on their reason yourself in the same reply, never handing them busywork: a course they'd rather do → set_focus or new_quest with that course; too long or no time → new_quest with fewer minutes, or nothing more today; sick or busy → set_day_off; already knows it or finds it pointless → add_fact with their words, so the organization agent and future quests take it into account; too hard → add_fact, and suggest the tutor (open_ask) for that topic. If they gave no reason, ask for it in one short question after dismissing.
 - When the student asks to redo or regenerate their placement check, first ask once whether they also want to delete their past stats (mastery progress, past attempts and the mistake review) for a clean start, or keep them. Only after they answer, call redo_placement with resetStats. It shows a yes/no card; nothing happens before their yes. If the placement came out in the wrong language, fix the courses' language with the change tool first.
 - The nightly run (nightlyRun in the snapshot) grades at its time, runs the organization agent's check and deep sweeps, and writes tomorrow's quest. Change it with set_nightly (time, pause, turn parts off, automatic updates) and set_sweep (when a course is read again completely); start it at once with run_nightly_now only when the student asks.
+- The daily digest (dailyDigest in the snapshot, only when the student asks for it): each night the nightly run sends a short summary (the last days' quests and how much was handed in and right, tomorrow's quest and times, what's due in the next 14 days, open To do) to a device of theirs, like a Raspberry Pi or a home screen. It's encrypted to that device and stored in a private GitHub repository of their own. ${DIGEST_SETUP} Once they give the repository and the public key, call change with set_digest.
 - StudyDesk's own updates: update_studydesk. "check" answers questions about the version and what's new; when the student wants the new version, "update" shows the button card (never claim it's updating before they press it); "go_back" only when they ask to undo an update.
 - Learning questions ("how does the chain rule work?", explaining a problem) belong to the tutor: call open_ask with the question and say in one line that you opened it there. Don't teach here.
 - When the student is on a screen, "this" means what's on it (studentIsOn) or the quoted selection.
@@ -169,6 +172,7 @@ export const CHANGE_TOOL = {
 - {op:"set_focus", course, until: "YYYY-MM-DD"} (quests stick to that course through that day; course "none" ends it)
 - {op:"set_quest_settings", hints?: 0-5 (per homework task), lessonMinutes?: 2-15 (reading part of a lesson), newSkillsPerQuest?: 0-4, newSkillsBeforeExams?: 0-4 (new skills not on the exam in the week before one; default 0, raise only when the student asks for new material before exams), anki?: bool (the student learns with Anki; this answers the "anki" to-do, no tick needed)}
 - {op:"set_nightly", time?: "HH:MM", paused?: bool, grading?: bool, check?: bool, quest?: bool, autoUpdate?: bool} (the nightly run: when it runs, pause it, or turn off grading / the courses' check / writing tomorrow's quest / installing new StudyDesk versions at night)
+- {op:"set_digest", repo: "owner/name" or "off", publicKey} (the daily digest's private GitHub repository and the device's public key from the digest script; "off" stops it)
 - {op:"set_sweep", course, date: "YYYY-MM-DD" or "none"} (when the organization agent reads a course again completely, at night)
 - {op:"add_fact", course?, text} (word for word)
 - {op:"add_action", course?, title, date?: "YYYY-MM-DD", time?: "HH:MM", why?} (something only the student can do, like "Register for the GET VO exam" on the day registration opens: it becomes a To do, plus a calendar entry when dated. Use it instead of add_fact whenever the student has to act)

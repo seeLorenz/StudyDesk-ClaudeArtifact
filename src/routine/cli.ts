@@ -17,6 +17,8 @@ import type { OutboxDoc } from "./apply";
 import { deferredAsk, type PendingCall } from "./deferred";
 import { nightlySettings, runNightly, type NightInput, type RoutineDoc, type ScheduleInfo, type Write } from "./nightly";
 import { readReleases, releaseStepLines } from "./release";
+import { DIGEST_FILE, type Digest, type DigestSettings } from "./digest";
+import { seal, toB64 } from "./seal";
 import { COLLECTION_KINDS, COLLECTION_KIND_LIST, DOC_KINDS, DOC_KIND_LIST, diffSnapshots, emptySnapshot, joinSnapshot, type Snapshot } from "../updates/layout";
 import { joinAll, partIdsOf, PARTS_COL, PARTS_DOC, splitDoc } from "../platform/bigDoc";
 import { dataVersionOf, upgrade } from "../updates/migrations";
@@ -302,6 +304,44 @@ function autoUpdateStep(dir: string, url: string, release: ReleaseDoc | null, ve
   return true;
 }
 
+// ---------- the daily digest (design/digest.md) ----------
+
+/**
+ * Sends tonight's digest, sealed to the student's device, to their own GitHub repository: read the file's
+ * current version, then write it. Returns the step to print, or null when it's sent (or failed: then
+ * `digest-done` holds why). Runs before tonight's results are saved, so a failure lands in tonight's log.
+ */
+async function digestStep(dir: string, dg: DigestSettings, digest: Digest): Promise<string[] | null> {
+  const done = join(dir, "digest-done");
+  if (existsSync(done)) return null;
+  const api = `https://api.github.com/repos/${dg.repo}/contents/${DIGEST_FILE}`;
+  // A token in the environment variable goes in by name, so it never shows; a network secret is added by the environment itself.
+  const curl = `curl -sS${process.env.STUDYDESK_DIGEST_TOKEN ? ' -H "Authorization: Bearer $STUDYDESK_DIGEST_TOKEN"' : ""} -H "Accept: application/vnd.github+json"`;
+  const head = `NEXT STEP: send tonight's daily digest to the student's own GitHub repository ${dg.repo} (they turned the digest on in StudyDesk). It's encrypted to their own device, so it holds only ciphertext.`;
+  const old = join(dir, "digest-old.json");
+  const again = "then run this program again with the same arguments.";
+  if (!existsSync(old)) return [head, "", `First see which version is there: ${curl} -o ${old} ${api}`, "", `If curl wrote no file, create ${old} empty. Don't open it; ${again}`];
+  const body = join(dir, "digest-put.json");
+  if (!existsSync(body)) {
+    let sha: string | undefined;
+    try {
+      sha = (JSON.parse(readFileSync(old, "utf8")) as { sha?: string }).sha;
+    } catch {
+      /* not there yet */
+    }
+    const sealed = await seal(JSON.stringify(digest), dg.publicKey);
+    writeFileSync(body, JSON.stringify({ message: `Digest ${digest.day}`, content: toB64(new TextEncoder().encode(JSON.stringify(sealed))), ...(sha && { sha }) }));
+  }
+  const res = join(dir, "digest-res.json");
+  return [
+    head,
+    "",
+    `${curl} -X PUT --data-binary @${body} -o ${res} -w "%{http_code}\\n" ${api}`,
+    "",
+    `If it printed 200 or 201, create the empty file ${done}. Otherwise write into ${done} the number it printed and the "message" in ${res} (or curl's error). Either way, ${again}`,
+  ];
+}
+
 // ---------- main ----------
 
 async function main(): Promise<void> {
@@ -428,6 +468,18 @@ async function main(): Promise<void> {
       "Reply with that and end. Don't write anything into StudyDesk.",
     ]);
     return;
+  }
+  const dg = profile?.digest;
+  if (dg) {
+    const step = await digestStep(dir, dg, result.digest);
+    if (step) return say(step);
+    const failed = readFileSync(join(dir, "digest-done"), "utf8").trim();
+    if (failed) {
+      const line = `The daily digest couldn't be sent to ${dg.repo} (${failed}). Check the repository and its token in your StudyDesk cloud environment.`;
+      result.log.push(line);
+      // The routine document was written before this line existed; it's tonight's night, last in the list.
+      (result.writes.find((w) => w.path.join("/") === "routine")?.data as RoutineDoc | undefined)?.nights.at(-1)?.lines.push(line);
+    }
   }
   if (process.argv.includes("--saved")) {
     // Only a release desk updates itself; a developer's branch build stays as it is.
