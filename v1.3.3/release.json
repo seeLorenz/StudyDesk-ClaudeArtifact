@@ -1,0 +1,7 @@
+{
+  "version": "v1.3.3",
+  "notes": "The nightly run can send you a short daily digest (last week's quests with how many you handed in and solved, tomorrow's quest and times, what's due in the next 14 days, and open To dos) to a private GitHub repository of your own, encrypted so only your device can read it. Turn it on in the StudyDesk chat. Claude now sees the figures in your PDFs: pages with drawings, like a circuit on an exercise sheet, are sent as pictures, and scanned PDFs work instead of failing. Display maths renders wherever Claude puts its $$. The selection menu opens below the passage, so claude.ai's Comment bubble no longer covers it. On mixed days, each mistake is reviewed in its own course's language, a deadline whose sheet is missing no longer holds back other courses' sheets, and the deadline check counts the lessons a sheet's new skills need.",
+  "dataVersion": 1,
+  "builtAt": "2026-12-11T23:16:24.207Z",
+  "commit": "fa1d339ac05d12c81cb6d0fdfb035b23831dea31"
+}
