@@ -169,6 +169,11 @@ describe("the nightly run", () => {
     const a = await playNight(input({ records: [handedInRecord(), tomorrow] }));
     if (a.result.kind !== "done") throw new Error("not done");
     expect(a.result.writes.some((w) => w.path[1] === "records")).toBe(false);
+    // A second run in one night still tells the digest about tomorrow's quest and its saved times.
+    const want = { day: "2026-11-04", questId: "qst_wed", key: "", instructions: "", entries: [{ day: "2026-11-04", start: "15:00", end: "16:00", title: "", description: "", timeZone: "UTC" }] };
+    const again = await playNight(input({ records: [handedInRecord(), tomorrow], want }));
+    if (again.result.kind !== "done") throw new Error("not done");
+    expect(again.result.digest.tomorrow).toMatchObject({ date: "2026-11-04", times: [{ start: "15:00", end: "16:00" }] });
 
     const sem = { ...sampleSemester(TUE, 0), source: "onboarding" as const };
     const b = await playNight(input({ semester: sem, records: [] }));
