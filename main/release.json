@@ -1,8 +1,8 @@
 {
   "version": "main",
   "branch": "main",
-  "notes": "Merge pull request #85 from seeLorenz/claude/project-thread-2he9zs",
+  "notes": "Merge pull request #87 from seeLorenz/claude/nightly-2026-12-11-selection-menu",
   "dataVersion": 1,
-  "builtAt": "2026-12-10T11:41:12.425Z",
-  "commit": "ff4612a16fc6d8f60ea6a8ce68d1e96ccd9b37de"
+  "builtAt": "2026-12-11T11:02:04.956Z",
+  "commit": "9293deca58d6486e85a9c7b0c695ca31a858c86c"
 }
