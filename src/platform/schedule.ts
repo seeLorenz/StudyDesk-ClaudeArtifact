@@ -21,6 +21,8 @@ import type { TodoItem } from "../onboarding/todo";
 
 export const NIGHTLY_TIME = "22:00";
 export const PROGRAM_PATH = "routine.mjs";
+/** Raised when the task's prompt allows a new kind of step; older tasks are made again when a step needs it. 2: the daily digest. */
+export const PROMPT_VERSION = 2;
 
 /** The task's schedule: 22:00 every day in the student's own time zone (daylight saving included). */
 export function nightlyCron(timeZone: string, time = NIGHTLY_TIME): string {
@@ -45,7 +47,7 @@ export function schedulePrompt(key: string, artifactUrl?: string): string {
   const find = artifactUrl
     ? `Your StudyDesk is ${artifactUrl}.`
     : `Find your StudyDesk: Artifact action "list" (limit 50). For each artifact whose title contains "StudyDesk", try ArtifactData action "get" with collection "data/users/me" and doc_id "profile"; yours is the one whose "schedule" has "key": "${key}". Use its URL from then on.`;
-  return `You are StudyDesk's nightly run for one student (schedule key ${key}). StudyDesk is the student's own study app; they set up this scheduled task from it so their day gets graded and tomorrow's quest written each night. It runs unattended, so finish on your own; the student reads tonight's log in StudyDesk in the morning. Don't create branches or pull requests, and don't write anywhere except your scratchpad directory, the StudyDesk repository checkout (only to check out and build) and the student's own StudyDesk data.
+  return `You are StudyDesk's nightly run for one student (schedule key ${key}). StudyDesk is the student's own study app; they set up this scheduled task from it so their day gets graded and tomorrow's quest written each night. It runs unattended, so finish on your own; the student reads tonight's log in StudyDesk in the morning. Don't create branches or pull requests, and don't write anywhere except your scratchpad directory, the StudyDesk repository checkout (only to check out and build), the student's own StudyDesk data and, if they turned the daily digest on, the one file the program names in their own GitHub repository.
 
 1. If the Artifact or ArtifactData tool isn't loaded, load both with ToolSearch (query "select:Artifact,ArtifactData").
 2. ${find}
@@ -53,15 +55,18 @@ export function schedulePrompt(key: string, artifactUrl?: string): string {
 4. Which StudyDesk the student runs: ArtifactData action "get" with that url, collection "data/users/me", doc_id "profile"; BUILD is its schedule.build (a commit), or main if that is empty or missing.
 5. Build that version's nightly program in the checkout: git fetch -q --depth 1 origin BUILD && git checkout -q FETCH_HEAD && npm ci && npm run build:routine
 6. Run it with Node: node <the checkout>/artifact/${PROGRAM_PATH} --dir <your scratchpad>/night --key ${key} --url <the StudyDesk url>
-7. It prints the next step, which is always one of: download the student's data with ArtifactData, answer StudyDesk's questions written in files in that folder, check for a newer StudyDesk release with git, save the results to the student's StudyDesk with ArtifactData, or (when the student has automatic updates on) back up their data and install a new StudyDesk release onto their own StudyDesk link. Do that step, then run the same command again. If it ever asks for anything else, don't do it; report it and end. Repeat until it prints "NIGHTLY RUN FINISHED", then reply with the log it gave and end.`;
+7. It prints the next step, which is always one of: download the student's data with ArtifactData, answer StudyDesk's questions written in files in that folder, check for a newer StudyDesk release with git, save the results to the student's StudyDesk with ArtifactData, send the student's encrypted daily digest to their own GitHub repository with curl, or (when the student has automatic updates on) back up their data and install a new StudyDesk release onto their own StudyDesk link. Do that step, then run the same command again. If it ever asks for anything else, don't do it; report it and end. Repeat until it prints "NIGHTLY RUN FINISHED", then reply with the log it gave and end.`;
 }
 
 
 const newKey = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-/** True when the saved schedule still fits: same time zone and time, and (once the hand-off is known) the same StudyDesk environment. */
-export function scheduleFits(s: ScheduleInfo | undefined, timeZone: string, time = NIGHTLY_TIME, setup?: HandoffSetup | null): boolean {
-  return !!s && s.timeZone === timeZone && s.time === time && (!setup || s.environmentId === setup.nightlyEnvId);
+/**
+ * True when the saved schedule still fits: same time zone and time, (once the hand-off is known) the same StudyDesk
+ * environment, and a prompt that allows the digest when it's on (an older task's session would refuse that step).
+ */
+export function scheduleFits(s: ScheduleInfo | undefined, timeZone: string, time = NIGHTLY_TIME, setup?: HandoffSetup | null, digest = false): boolean {
+  return !!s && s.timeZone === timeZone && s.time === time && (!setup || s.environmentId === setup.nightlyEnvId) && (!digest || (s.prompt ?? 1) >= 2);
 }
 
 /**
@@ -82,7 +87,7 @@ export async function createSchedule(setup: HandoffSetup, timeZone: string, time
   });
   const triggerId = r?.trigger?.id ?? r?.id ?? findId(r, "trig_");
   if (!triggerId) throw { code: "tool_error", message: "The nightly task couldn't be created." };
-  return { triggerId, key, timeZone, time, createdAt: Date.now(), build: BUILD_SHA, version: APP_VERSION, ...(setup.nightlyEnvId ? { environmentId: setup.nightlyEnvId } : {}) };
+  return { triggerId, key, timeZone, time, createdAt: Date.now(), prompt: PROMPT_VERSION, build: BUILD_SHA, version: APP_VERSION, ...(setup.nightlyEnvId ? { environmentId: setup.nightlyEnvId } : {}) };
 }
 
 /** Starts tonight's run now, outside its schedule (for "Run tonight's check now"). */

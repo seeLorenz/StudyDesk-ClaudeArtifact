@@ -17,6 +17,7 @@ Start with [guidelines.md](guidelines.md): the design rules that apply to the wh
 | [capabilities.md](capabilities.md) | What the chats can do, saying "can't" plainly, and wishes sent to the developer | First version built |
 | [updates.md](updates.md) | New versions without losing data: releases as tags, the Update button, backup, data upgrades, going back, import | Design drafted |
 | [graphs.md](graphs.md) | Interactive graphs Claude puts into lessons and answers: sliders, Play, the graph format | First version built |
+| [digest.md](digest.md) | Optional encrypted daily summary for the student's own device (e.g. a Raspberry Pi), sent by the nightly run | First version built |
 
 The organization agent's own work (setup reading, jobs, nightly checks and sweeps) is covered in onboarding.md, orchestrator.md and scheduled-runs.md.
 

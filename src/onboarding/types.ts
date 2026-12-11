@@ -11,6 +11,7 @@ import type { Note } from "../chat/types";
 import type { Assignment, Focus, Gap, KeyDate, TimetableEntry, Topic } from "../quests/types";
 import type { QuestSettings } from "../quests/config";
 import type { NightlySettings, ScheduleInfo } from "../routine/nightly";
+import type { DigestSettings } from "../routine/digest";
 
 export type Level = "school" | "university";
 
@@ -29,6 +30,8 @@ export type Profile = {
   schedule?: ScheduleInfo;
   /** The student's settings for the nightly run, changed through the StudyDesk chat. */
   nightly?: NightlySettings;
+  /** Where the nightly run sends the daily digest for the student's own device (design/digest.md); missing: off. */
+  digest?: DigestSettings;
   /** What the student asked for that StudyDesk can't do yet (src/agents/capabilities.ts). */
   wishes?: Array<{ text: string; at: number }>;
 };

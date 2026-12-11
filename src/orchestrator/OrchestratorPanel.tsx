@@ -153,7 +153,7 @@ export function OrchestratorPanel(props: Props) {
       setNightly("on");
     };
     // The nightly session builds the same StudyDesk as this page; after an update it builds the new one.
-    if (scheduleFits(p.schedule, tz, time, setup)) return p.schedule!.build === BUILD_SHA && p.schedule!.version === APP_VERSION ? setNightly("on") : save({ ...p.schedule!, build: BUILD_SHA, version: APP_VERSION });
+    if (scheduleFits(p.schedule, tz, time, setup, !!p.digest)) return p.schedule!.build === BUILD_SHA && p.schedule!.version === APP_VERSION ? setNightly("on") : save({ ...p.schedule!, build: BUILD_SHA, version: APP_VERSION });
     if (!setup) return setNightly(p.schedule ? "failed" : "off");
     try {
       await save(await createSchedule({ ...setup, ...(p.handoff?.environmentId === setup.environmentId ? p.handoff : {}) }, tz, time));
