@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-13-answer-pictures",
+  "branch": "claude/nightly-2026-12-13-answer-pictures",
+  "notes": "Quest answers take no more pictures than one grading question can carry",
+  "dataVersion": 1,
+  "builtAt": "2026-12-12T23:51:02.797Z",
+  "commit": "2e115d0d1de5c673dfd949d1bdf73db8aef3d4fe"
+}
