@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Chat, Note } from "../chat/types";
 import { ChatView } from "../chat/ChatView";
 import { SelectionReply } from "../chat/SelectionReply";
@@ -13,7 +13,7 @@ import { askClaude, claudeAvailable, errorCopy, type AskError } from "../platfor
 import { openMasteryStore, type MasteryData, type MasteryStore } from "../platform/masteryStore";
 import { openQuestStore, type QuestStore } from "../platform/questStore";
 import { QUEST_CONFIG, partMinutes } from "./config";
-import { allHandedIn, answerUnlocked, emptyProgress, emptyWork, handIn, isFinished, ungraded } from "./handin";
+import { allHandedIn, answerUnlocked, emptyProgress, emptyWork, handIn, isFinished, questOutcome, ungraded } from "./handin";
 import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, type PlanResult } from "./plan";
 import { ProblemCard, clock } from "./ProblemCard";
 import { sampleGradingAsk, sampleSemester, sampleWriter } from "./seed";
@@ -53,6 +53,8 @@ type Data = {
   live: boolean;
   /** The nightly run is set up (grading at 22:00, tomorrow's quest overnight). */
   nightly: boolean;
+  /** The day it was loaded: a page left open past midnight reloads before building, as the night may have written today's quest. */
+  day: string;
 };
 
 /** Tonight's grades for the quest that's open, handed to it so it merges them into its own copy. */
@@ -105,6 +107,7 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
   const [buildError, setBuildError] = useState<string | null>(null);
   const [planNotice, setPlanNotice] = useState<Exclude<PlanResult, { kind: "quest" }> | null>(null);
   const autoBuilt = useRef(false);
+  const reloaded = useRef("");
   const scroller = useRef<HTMLDivElement>(null);
   const today = toDay();
 
@@ -137,7 +140,7 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
       const [loaded, reviewChats, profile] = await Promise.all([qs.loadRecords(), qs.loadReviewChats(), openOnboardingStore().then((o) => o.loadProfile()).catch(() => null)]);
       // Grades from the nightly run come in before anything is shown.
       const { records } = await applyNightlyGrades(qs, loaded, null).catch(() => ({ records: loaded }));
-      setData({ qs, ms, semester, records, reviewChats, mastery, live, nightly: !!profile?.schedule });
+      setData({ qs, ms, semester, records, reviewChats, mastery, live, nightly: !!profile?.schedule, day: toDay() });
     })().catch((e) => setLoadError(message(e)));
   }, []);
   useEffect(() => load(), [load]);
@@ -355,10 +358,14 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
 
   useEffect(() => {
     if (data && !current && !building && !autoBuilt.current && !planNotice && !needsPlacement) {
+      if (data.day !== today && reloaded.current !== today) {
+        reloaded.current = today;
+        return load();
+      }
       autoBuilt.current = true;
       void build();
     }
-  }, [data, current, building, build, needsPlacement]);
+  }, [data, current, building, build, needsPlacement, today, load]);
 
   const restartSample = async () => {
     if (!data) return;
@@ -578,15 +585,16 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
           <div className="overview">
             {archive.slice(0, archiveShown).map((r) => {
               const isOpen = openArchived === r.quest.id;
-              const probs = r.quest.parts.flatMap((p) => (p.kind === "learn" ? [] : p.problems));
-              const pts = probs.reduce((s, p) => s + (r.progress.work[p.id]?.points ?? 0), 0);
-              const max = probs.reduce((s, p) => s + p.maxPoints, 0);
-              const graded = isFinished(r.quest, r.progress);
+              const o = questOutcome(r.quest, r.progress);
+              const pct = o.max ? Math.round((100 * o.points) / o.max) : o.kind === "graded" ? 100 : 0;
+              const handed = `${o.handedIn} of ${o.parts} handed in`;
+              const status = { graded: o.max ? `${o.points}/${o.max} · ${pct}% right` : "Done", waiting: `${handed}, waiting for grading`, unfinished: `Not finished · ${handed}${o.max ? ` · ${o.points}/${o.max}` : ""}`, missed: "Missed, nothing handed in", dismissed: "Dismissed" }[o.kind];
               return (
                 <div key={r.quest.id} className={"ov-part" + (isOpen ? " is-open" : "")}>
                   <button type="button" className="ov-row is-done" aria-expanded={isOpen} onClick={() => setOpenArchived(isOpen ? null : r.quest.id)}>
-                    <span className={"ov-mark " + (graded ? "graded" : "done")} aria-hidden="true">
-                      {graded ? "✓" : ""}
+                    {/* Filled by the share of the quest's points earned; empty and red when nothing was handed in. */}
+                    <span className={"ov-mark score " + o.kind} style={{ "--fill": `${o.kind === "graded" || o.kind === "unfinished" ? pct : 0}%` } as CSSProperties} aria-hidden="true">
+                      {o.kind === "missed" ? "!" : o.kind === "dismissed" ? "–" : ""}
                     </span>
                     <span className="ov-main">
                       <span className="ov-kind">
@@ -594,7 +602,7 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
                       </span>
                       <span className="ov-title">{r.quest.reason}</span>
                     </span>
-                    <span className="ov-status">{r.progress.dismissed?.length === r.quest.parts.length ? "Dismissed" : graded ? `${pts}/${max}` : "Not finished"}</span>
+                    <span className="ov-status">{status}</span>
                     <svg className="ov-chev" viewBox="0 0 16 16" aria-hidden="true">
                       <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
