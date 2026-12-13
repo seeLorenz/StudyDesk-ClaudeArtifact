@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FileIcon } from "../chat/FileIcon";
 import { attachmentImages, readAttachment } from "../lib/files";
 import { uid } from "../chat/types";
+import { maxImages } from "../platform/claude";
+import { picturesThatFit } from "./images";
 import type { AnswerFile } from "./types";
 
 // The answer box of one quest problem. Like every input in StudyDesk it takes
@@ -25,8 +27,13 @@ export function AnswerBox({ id, text, files, disabled, onText, onAddFile, onRemo
   const [reading, setReading] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const add = (list: File[]) => {
+  // Pictures already in this answer, counted ahead of re-renders while files are read.
+  const pictures = useRef(0);
+  pictures.current = files.filter((f) => f.kind === "image").length;
+
+  const add = async (list: File[]) => {
     onActivity();
+    const limit = await maxImages();
     for (const file of list) {
       const tmp = Math.random().toString(36).slice(2);
       setReading((r) => [...r, tmp]);
@@ -36,10 +43,24 @@ export function AnswerBox({ id, text, files, disabled, onText, onAddFile, onRemo
           setError(a.error ?? "That file couldn't be read.");
           return;
         }
-        setError(a.moreFigurePages?.length ? `${a.name}: only pages ${a.figurePages!.join(", ")} go with your answer as pictures. Add photos of pages ${a.moreFigurePages.join(", ")} too.` : null);
-        onAddFile({ id: a.id, name: a.name, kind: a.kind, text: a.text, thumb: a.thumb }, a.blob);
         // A PDF's pages with drawings or handwriting are graded like photos of the work.
-        if (a.kind === "pdf") for (const p of attachmentImages([a])) onAddFile({ id: uid(), name: p.label, kind: "image" }, p.image);
+        const pages = a.kind === "pdf" ? attachmentImages([a]) : [];
+        const fit = picturesThatFit(a.kind === "image" ? 1 : pages.length, pictures.current, limit);
+        if (a.kind === "image" && !fit) {
+          setError(`One answer can carry at most ${limit} pictures. Remove one to add ${a.name}.`);
+          return;
+        }
+        pictures.current += fit;
+        const missing = [...(a.figurePages?.slice(fit) ?? []), ...(a.moreFigurePages ?? [])].sort((x, y) => x - y);
+        setError(
+          !missing.length
+            ? null
+            : limit && pictures.current >= limit
+            ? `${a.name}: one answer can carry at most ${limit} pictures, so pages ${missing.join(", ")} aren't in it. Remove pictures you don't need to make room.`
+            : `${a.name}: only pages ${(a.figurePages ?? []).slice(0, fit).join(", ")} go with your answer as pictures. Add photos of pages ${missing.join(", ")} too.`,
+        );
+        onAddFile({ id: a.id, name: a.name, kind: a.kind, text: a.text, thumb: a.thumb }, a.blob);
+        if (a.kind === "pdf") for (const p of pages.slice(0, fit)) onAddFile({ id: uid(), name: p.label, kind: "image" }, p.image);
       });
     }
   };

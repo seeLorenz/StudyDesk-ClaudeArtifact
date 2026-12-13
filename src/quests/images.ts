@@ -40,3 +40,10 @@ export function dataUrlToBlob(url: string): Blob {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type });
 }
+
+/**
+ * How many of a new file's `count` pictures still fit in one answer. Grading
+ * sends an answer's pictures in one question, so more than the view allows
+ * (`limit`, 0 = unknown) would fail the whole hand-in. Pure.
+ */
+export const picturesThatFit = (count: number, have: number, limit: number): number => (limit ? Math.min(count, Math.max(0, limit - have)) : count);
