@@ -103,6 +103,8 @@ export type NightInput = {
   semester: Semester | null;
   /** The page's latest read of the calendar's coming days (the run itself can't reach the calendar). */
   calendar?: CalendarAhead | null;
+  /** The saved study-times plan, so a second run in one night still has tomorrow's times for the digest. */
+  want?: CalendarWant | null;
   /** The StudyDesk link, for the study entries' descriptions. */
   url?: string | null;
   /** The StudyDesk chat's running summary of what the student said about themselves. */
@@ -209,7 +211,7 @@ export async function runNightly(input: NightInput, d: DeferredAsk): Promise<Nig
 
   // ---- 3. Tomorrow's quest ----
   let questId: string | null = null;
-  let want: CalendarWant | null = null;
+  let want = input.want ?? null;
   const q = settings.quest ? await writeTomorrow(semester, input.calendar ?? null, records, mastery, tomorrow, now, d, log) : { pending: false, record: null };
   if (!settings.quest) log.push("Writing the quest overnight is turned off; it's written when you open StudyDesk.");
   if (q.pending) return { kind: "pending", log };
@@ -227,7 +229,9 @@ export async function runNightly(input: NightInput, d: DeferredAsk): Promise<Nig
   const night: NightLog = { day: today, status: "done", startedAt: now, finishedAt: null, lines: log, questId };
   const nights = [...routine.nights.filter((n) => n.day !== today), night].slice(-14);
   writes.push({ path: ["routine"], data: plain({ org: orgState, nights, starters: starters ?? routine.starters, updatedAt: now } satisfies RoutineDoc), mode: "replace" });
-  const digest = buildDigest({ now, today, log, records, semester, draft: desk?.draft ?? null, tomorrow: q.record, want });
+  // A second run in one night finds tomorrow's quest already written; the digest still shows it.
+  const next = q.record ?? records.find((r) => r.quest.date === tomorrow && !r.progress.replacedAt) ?? null;
+  const digest = buildDigest({ now, today, log, records, semester, draft: desk?.draft ?? null, tomorrow: next, want });
   return { kind: "done", writes, log, night, digest };
 }
 
