@@ -149,6 +149,23 @@ describe("the nightly run", () => {
     expect(JSON.stringify(a.result)).toBe(JSON.stringify(b.result));
   });
 
+  it("saves the same documents when two runs overlap, so nothing counts twice", async () => {
+    // A run started by hand at 21:50 is still going when the 22:00 one downloads the same data.
+    const ids = (r: NightResult) => (r.kind === "done" ? r.writes.filter((w) => w.mode === "create").map((w) => w.path.join("/")) : []);
+    const a = await playNight(input({ now: NOW - 600_000 }));
+    const b = await playNight(input());
+    expect(ids(a.result).filter((p) => p.startsWith("mastery/attempts/"))).toHaveLength(3);
+    expect(ids(b.result)).toEqual(ids(a.result));
+    expect(ids(a.result)).toContain("quests/records/qst_2026-11-04_night0");
+    expect(ids(a.result).filter((p) => p.startsWith("routine/outbox/"))).toHaveLength(1);
+    // A replaced quest for tomorrow keeps its id; the new one gets the next number.
+    const old = handedInRecord();
+    old.quest = { ...old.quest, id: "qst_2026-11-04_night0", date: "2026-11-04" };
+    old.progress = { ...emptyProgress(old.quest.id), replacedAt: NOW - 3_600_000 };
+    const c = await playNight(input({ records: [handedInRecord(), old] }));
+    expect(ids(c.result)).toContain("quests/records/qst_2026-11-04_night1");
+  });
+
   it("uses grades left in the outbox when the page wasn't opened", async () => {
     const rec = handedInRecord();
     const practice = rec.quest.parts.find((p) => p.kind === "practice") as ProblemPart;
