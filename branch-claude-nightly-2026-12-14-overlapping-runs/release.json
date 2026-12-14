@@ -1,8 +1,0 @@
-{
-  "version": "branch-claude-nightly-2026-12-14-overlapping-runs",
-  "branch": "claude/nightly-2026-12-14-overlapping-runs",
-  "notes": "Overlapping nightly runs: grade once and write one quest",
-  "dataVersion": 1,
-  "builtAt": "2026-12-13T23:52:24.071Z",
-  "commit": "a7ffdf833d54b71d253aa3c49723c1c31f8d3e60"
-}
