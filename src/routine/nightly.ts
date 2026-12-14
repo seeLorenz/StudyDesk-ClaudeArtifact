@@ -366,7 +366,9 @@ async function organize(input: NightInput, desk: Desk, org: OrgState, mastery: M
   }
   out.shallow = s.v;
   if (s.v.ops.length || s.v.questions.length || s.v.note) {
-    const box: ShallowOutbox = { kind: "org-shallow", id: outboxId("org-shallow", today), day: today, semesterId: draft.id, ops: s.v.ops, questions: s.v.questions, note: s.v.note, createdAt: input.now };
+    // Numbered, not random: a second run overlapping this one makes the same box, which isn't saved over it, so its changes aren't applied twice.
+    const n = input.outbox.filter((b) => b.kind === "org-shallow" && b.day === today).length;
+    const box: ShallowOutbox = { kind: "org-shallow", id: `${today}_org-shallow_${n}`, day: today, semesterId: draft.id, ops: s.v.ops, questions: s.v.questions, note: s.v.note, createdAt: input.now };
     out.boxes.push(box);
   }
   log.push(`Checked the courses: ${s.v.note || "nothing new."}${s.v.ops.length ? ` ${s.v.ops.length} ${s.v.ops.length === 1 ? "change" : "changes"} to look at.` : ""}${s.v.questions.length ? ` ${s.v.questions.length} ${s.v.questions.length === 1 ? "question" : "questions"} for you.` : ""}`);

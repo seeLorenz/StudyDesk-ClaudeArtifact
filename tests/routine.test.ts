@@ -344,6 +344,20 @@ The exam moved by two days.`;
     expect(saved.org.c1.lastShallow).toBe(TUE);
     expect(saved.org.c1.nextDeepSweep).toBe("2026-11-20");
   });
+
+  it("saves one check when two runs overlap, so its changes aren't applied twice", async () => {
+    // Started by hand at 21:50 and still going when the 22:00 run reads the same desk: both checks find the same things.
+    const routine = { org: { c1: { nextDeepSweep: "2026-12-30", lastDeepSweep: null, lastShallow: null } }, nights: [], updatedAt: 0 };
+    const checkId = (r: NightResult) => (r.kind === "done" ? r.writes.find((w) => (w.data as { kind?: string }).kind === "org-shallow")!.path.join("/") : "");
+    const a = await playNight(input({ profile, draft: draft(), routine, now: NOW - 600_000 }));
+    const b = await playNight(input({ profile, draft: draft(), routine }));
+    expect(checkId(a.result)).toBe(`routine/outbox/${TUE}_org-shallow_0`);
+    expect(checkId(b.result)).toBe(checkId(a.result));
+    // A later run that day, after the first check was saved, adds a new one.
+    const first = (a.result.kind === "done" ? a.result.writes.find((w) => (w.data as { kind?: string }).kind === "org-shallow")!.data : {}) as unknown as ShallowOutbox;
+    const c = await playNight(input({ profile, draft: draft(), routine, outbox: [first] }));
+    expect(checkId(c.result)).toBe(`routine/outbox/${TUE}_org-shallow_1`);
+  });
 });
 
 describe("changing the nightly run through the StudyDesk chat", () => {
