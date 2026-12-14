@@ -2758,7 +2758,7 @@ async function handIn(opts) {
     const r = results.find((x) => x.problemId === problem.id);
     const gp = gps.find((x) => x.problemId === problem.id);
     const w = opts.work[problem.id] ?? emptyWork();
-    const attemptId = `${opts.quest.id}_${problem.id}_${now.toString(36)}`;
+    const attemptId = `${opts.quest.id}_${problem.id}_${opts.quest.createdAt.toString(36)}`;
     const { attempt, review } = recordResult(gp, r, {
       attemptId,
       questId: opts.quest.id,
@@ -3251,7 +3251,7 @@ async function runNightly(input, d) {
     if (semester && semester.id === desk.draft.id) semester = syncSemester(desk.draft, desk.profile, semester, now);
   }
   let questId = null;
-  let want = null;
+  let want = input.want ?? null;
   const q = settings.quest ? await writeTomorrow(semester, input.calendar ?? null, records, mastery, tomorrow, now, d, log) : { pending: false, record: null };
   if (!settings.quest) log.push("Writing the quest overnight is turned off; it's written when you open StudyDesk.");
   if (q.pending) return { kind: "pending", log };
@@ -3268,7 +3268,8 @@ async function runNightly(input, d) {
   const night = { day: today, status: "done", startedAt: now, finishedAt: null, lines: log, questId };
   const nights = [...routine.nights.filter((n) => n.day !== today), night].slice(-14);
   writes.push({ path: ["routine"], data: plain({ org: orgState, nights, starters: starters ?? routine.starters, updatedAt: now }), mode: "replace" });
-  const digest = buildDigest({ now, today, log, records, semester, draft: desk?.draft ?? null, tomorrow: q.record, want });
+  const next = q.record ?? records.find((r) => r.quest.date === tomorrow && !r.progress.replacedAt) ?? null;
+  const digest = buildDigest({ now, today, log, records, semester, draft: desk?.draft ?? null, tomorrow: next, want });
   return { kind: "done", writes, log, night, digest };
 }
 async function gradeAll(input, records, semester, d, log) {
@@ -3316,7 +3317,7 @@ async function gradeAll(input, records, semester, d, log) {
     out.attempts.push(...res.attempts);
     out.reviews.push(...res.reviews);
     const work = Object.fromEntries(Object.entries(res.work).map(([pid, w]) => [pid, gradingFields(w)]));
-    out.boxes.push({ kind: "grading", id: outboxId("grading", input.today, r.quest.id.slice(-6)), day: input.today, questId: r.quest.id, work, createdAt: input.now });
+    out.boxes.push({ kind: "grading", id: `${input.today}_grading_${r.quest.id}_${Object.keys(work)[0]}`, day: input.today, questId: r.quest.id, work, createdAt: input.now });
     const solved = res.attempts.filter((a) => a.verdict === "solved").length;
     log.push(`Graded ${weekdayName(r.quest.date)}'s quest: ${solved} of ${count} problems solved.`);
   }
@@ -3469,7 +3470,8 @@ async function writeTomorrow(semester, calendar, records, mastery, tomorrow, now
     deckSizes: deckSizes(records, semester),
     reading: readingOf(records),
     blockerSkillIds: recentBlockers(records, tomorrow),
-    questId: `qst_${tomorrow}_${now.toString(36)}`
+    // Numbered, not timed: two runs overlapping in one night write the same id, so the second one's quest isn't saved as a duplicate.
+    questId: `qst_${tomorrow}_night${records.filter((r) => r.quest.date === tomorrow).length}`
   });
   if (res.kind !== "quest") {
     log.push(res.kind === "no_time" ? "Tomorrow has no study time planned, so there's no quest." : noQuestLine(semester, tomorrow));
@@ -3851,7 +3853,7 @@ function validateSnapshot(s, max = 20) {
 }
 const ME = "data/users/me";
 const COLLECTIONS = [...Object.values(COLLECTION_KINDS).map((p) => p.join("/")), `${PARTS_DOC}/${PARTS_COL}`];
-const DOCS = [...Object.values(DOC_KINDS), "release", "calendar"];
+const DOCS = [...Object.values(DOC_KINDS), "release", "calendar", "calendarWant"];
 const BATCH_BYTES = 8e5;
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -4021,7 +4023,7 @@ ${JSON.stringify(b)}`),
     "NEXT STEP: save tonight's results into the student's StudyDesk.",
     "",
     `Use ArtifactData action "batch" with url "${url}", one call per list below, in this order. Use the entries exactly as given.`,
-    'If a batch is refused because a document already exists or its version changed: for that document only, get it (action "get") to learn its version and redo the entry with "if_version". For mastery/attempts, mastery/reviews and quests/records documents that already exist, skip the entry instead (they were saved before).',
+    'If a batch is refused because a document already exists or its version changed: for that document only, get it (action "get") to learn its version and redo the entry with "if_version". For mastery/attempts, mastery/reviews, routine/outbox and quests/records documents that already exist, skip the entry instead (they were saved before, possibly by another run of tonight).',
     ...batches.filter((b) => b.length).map((b, i) => `
 Batch ${i + 1}:
 ${JSON.stringify(b)}`),
@@ -4195,6 +4197,7 @@ async function main() {
     draft: doc(all, "onboarding"),
     semester: doc(all, "semester"),
     calendar: doc(all, "calendar"),
+    want: doc(all, "calendarWant"),
     url,
     notes: doc(all, "orchestrator")?.memory?.text ?? "",
     records: collection(all, "quests/records").map((x) => x.data),

@@ -1,8 +1,8 @@
 {
   "version": "main",
   "branch": "main",
-  "notes": "Merge pull request #89 from seeLorenz/claude/project-thread-rp3xtz",
+  "notes": "Merge pull request #92 from seeLorenz/claude/nightly-2026-12-14-overlapping-runs",
   "dataVersion": 1,
-  "builtAt": "2026-12-13T10:50:44.532Z",
-  "commit": "f6b22196fde411622b2452af87070832cf3da21e"
+  "builtAt": "2026-12-14T06:18:09.345Z",
+  "commit": "c7d8521ec3294a9e7914a4a1eb5ff54117b2d93d"
 }
