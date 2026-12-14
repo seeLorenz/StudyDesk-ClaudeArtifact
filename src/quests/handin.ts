@@ -93,7 +93,10 @@ export async function handIn(opts: {
     const r = results.find((x) => x.problemId === problem.id)!;
     const gp = gps.find((x) => x.problemId === problem.id)!;
     const w = opts.work[problem.id] ?? emptyWork();
-    const attemptId = `${opts.quest.id}_${problem.id}_${now.toString(36)}`;
+    // One id per graded problem (a problem is graded once), so two gradings of the same hand-in, e.g. a nightly run
+    // started by hand still running when the 22:00 one starts, save one attempt instead of counting it twice.
+    // createdAt keeps a same-day placement redo (same quest id) apart.
+    const attemptId = `${opts.quest.id}_${problem.id}_${opts.quest.createdAt.toString(36)}`;
     const { attempt, review } = recordResult(gp, r, {
       attemptId,
       questId: opts.quest.id,

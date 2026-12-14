@@ -282,7 +282,8 @@ async function gradeAll(input: NightInput, records: QuestRecord[], semester: Sem
     out.attempts.push(...res.attempts);
     out.reviews.push(...res.reviews);
     const work = Object.fromEntries(Object.entries(res.work).map(([pid, w]) => [pid, gradingFields(w)]));
-    out.boxes.push({ kind: "grading", id: outboxId("grading", input.today, r.quest.id.slice(-6)), day: input.today, questId: r.quest.id, work, createdAt: input.now });
+    // Named by what it grades, not at random: a second run overlapping this one makes the same box, which isn't saved over it.
+    out.boxes.push({ kind: "grading", id: `${input.today}_grading_${r.quest.id}_${Object.keys(work)[0]}`, day: input.today, questId: r.quest.id, work, createdAt: input.now });
     const solved = res.attempts.filter((a) => a.verdict === "solved").length;
     log.push(`Graded ${weekdayName(r.quest.date)}'s quest: ${solved} of ${count} problems solved.`);
   }
@@ -458,7 +459,8 @@ async function writeTomorrow(semester: Semester | null, calendar: CalendarAhead 
     deckSizes: deckSizes(records, semester),
     reading: readingOf(records),
     blockerSkillIds: recentBlockers(records, tomorrow),
-    questId: `qst_${tomorrow}_${now.toString(36)}`,
+    // Numbered, not timed: two runs overlapping in one night write the same id, so the second one's quest isn't saved as a duplicate.
+    questId: `qst_${tomorrow}_night${records.filter((r) => r.quest.date === tomorrow).length}`,
   });
   if (res.kind !== "quest") {
     log.push(res.kind === "no_time" ? "Tomorrow has no study time planned, so there's no quest." : noQuestLine(semester, tomorrow));

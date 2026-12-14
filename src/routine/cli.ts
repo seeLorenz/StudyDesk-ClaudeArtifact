@@ -235,7 +235,7 @@ function uploadStep(dir: string, url: string, writes0: UploadWrite[], versions: 
     "NEXT STEP: save tonight's results into the student's StudyDesk.",
     "",
     `Use ArtifactData action "batch" with url "${url}", one call per list below, in this order. Use the entries exactly as given.`,
-    "If a batch is refused because a document already exists or its version changed: for that document only, get it (action \"get\") to learn its version and redo the entry with \"if_version\". For mastery/attempts, mastery/reviews and quests/records documents that already exist, skip the entry instead (they were saved before).",
+    "If a batch is refused because a document already exists or its version changed: for that document only, get it (action \"get\") to learn its version and redo the entry with \"if_version\". For mastery/attempts, mastery/reviews, routine/outbox and quests/records documents that already exist, skip the entry instead (they were saved before, possibly by another run of tonight).",
     ...batches.filter((b) => b.length).map((b, i) => `\nBatch ${i + 1}:\n${JSON.stringify(b)}`),
     "",
     `When every batch is saved, run this program again with the same arguments plus --saved.`,
