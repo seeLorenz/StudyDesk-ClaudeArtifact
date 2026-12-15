@@ -357,6 +357,9 @@ The exam moved by two days.`;
     const first = (a.result.kind === "done" ? a.result.writes.find((w) => (w.data as { kind?: string }).kind === "org-shallow")!.data : {}) as unknown as ShallowOutbox;
     const c = await playNight(input({ profile, draft: draft(), routine, outbox: [first] }));
     expect(checkId(c.result)).toBe(`routine/outbox/${TUE}_org-shallow_1`);
+    // The page deleted check 0 but check 1 is still there: the next run must not take number 1 (its check would be skipped as already saved).
+    const d = await playNight(input({ profile, draft: draft(), routine, outbox: [{ ...first, id: `${TUE}_org-shallow_1` }] }));
+    expect(checkId(d.result)).toBe(`routine/outbox/${TUE}_org-shallow_0`);
   });
 });
 

@@ -367,7 +367,9 @@ async function organize(input: NightInput, desk: Desk, org: OrgState, mastery: M
   out.shallow = s.v;
   if (s.v.ops.length || s.v.questions.length || s.v.note) {
     // Numbered, not random: a second run overlapping this one makes the same box, which isn't saved over it, so its changes aren't applied twice.
-    const n = input.outbox.filter((b) => b.kind === "org-shallow" && b.day === today).length;
+    // The lowest free number, not a count: with box 0 gone but box 1 still waiting, a count would reuse 1 and this check would be skipped.
+    let n = 0;
+    while (input.outbox.some((b) => b.id === `${today}_org-shallow_${n}`)) n++;
     const box: ShallowOutbox = { kind: "org-shallow", id: `${today}_org-shallow_${n}`, day: today, semesterId: draft.id, ops: s.v.ops, questions: s.v.questions, note: s.v.note, createdAt: input.now };
     out.boxes.push(box);
   }
