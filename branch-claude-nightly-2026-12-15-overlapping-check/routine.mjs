@@ -3390,7 +3390,8 @@ async function organize(input, desk, org, mastery, d, log) {
   }
   out.shallow = s.v;
   if (s.v.ops.length || s.v.questions.length || s.v.note) {
-    const n = input.outbox.filter((b) => b.kind === "org-shallow" && b.day === today).length;
+    let n = 0;
+    while (input.outbox.some((b) => b.id === `${today}_org-shallow_${n}`)) n++;
     const box = { kind: "org-shallow", id: `${today}_org-shallow_${n}`, day: today, semesterId: draft.id, ops: s.v.ops, questions: s.v.questions, note: s.v.note, createdAt: input.now };
     out.boxes.push(box);
   }

@@ -1,8 +1,8 @@
 {
   "version": "branch-claude-nightly-2026-12-15-overlapping-check",
   "branch": "claude/nightly-2026-12-15-overlapping-check",
-  "notes": "Overlapping nightly runs: save the courses' check once",
+  "notes": "Courses' check: take the lowest free number, not a count",
   "dataVersion": 1,
-  "builtAt": "2026-12-14T23:49:26.711Z",
-  "commit": "9146160fe22bf9129168cd8b4fabf20c953f7914"
+  "builtAt": "2026-12-15T23:49:37.757Z",
+  "commit": "de34c195c34ae60ec1474127d9916619161d5c2b"
 }
