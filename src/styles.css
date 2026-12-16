@@ -11,8 +11,8 @@
   --accent: #2e56c9;
   --accent-ink: #ffffff;
   --accent-soft: #e7ecfa;
-  --hl: #ffe789;
-  --hl-open: #ffd84a;
+  --hl: #fff1a6;
+  --hl-open: #ffe27a;
   --hl-edge: #e2b524;
   --pop: #262a31;
   --pop-ink: #f3f4f6;
@@ -40,8 +40,8 @@
     --accent: #8aa6ff;
     --accent-ink: #141414;
     --accent-soft: #2c3350;
-    --hl: rgb(233 183 90 / 42%);
-    --hl-open: rgb(233 183 90 / 62%);
+    --hl: rgb(255 222 110 / 22%);
+    --hl-open: rgb(255 222 110 / 34%);
     --hl-edge: #e9b75a;
     --pop: #333333;
     --pop-ink: #f3f4f6;
@@ -65,8 +65,8 @@
   --accent: #8aa6ff;
   --accent-ink: #141414;
   --accent-soft: #2c3350;
-  --hl: rgb(233 183 90 / 42%);
-  --hl-open: rgb(233 183 90 / 62%);
+  --hl: rgb(255 222 110 / 22%);
+  --hl-open: rgb(255 222 110 / 34%);
   --hl-edge: #e9b75a;
   --pop: #333333;
   --pop-ink: #f3f4f6;
@@ -452,8 +452,25 @@ mark.sd-anchor {
 mark.sd-anchor.is-open {
   background: linear-gradient(transparent 14%, var(--hl-open) 14%, var(--hl-open) 90%, transparent 90%);
 }
-mark.sd-anchor.is-flash {
-  background-color: var(--hl-open);
+/* In a formula the marks stay clear: one box per line sits behind the marked
+   part (drawMathBoxes), so the mark has no gaps between symbols. */
+.katex:has(> .sd-math-box) {
+  isolation: isolate;
+}
+.katex mark.sd-anchor {
+  background: none;
+}
+.sd-math-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  border-radius: 3px;
+  background: var(--hl);
+  cursor: pointer;
+}
+.sd-math-box.is-open {
+  background: var(--hl-open);
 }
 /* The note number is a zero-size point at the end of its passage; the badge
    sits on it in the gap above the letters (from cap height up), so it covers

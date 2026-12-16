@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Note } from "../chat/types";
 import { useMarkdown } from "../chat/Markdown";
-import { drawAnchor, placeHost } from "../lib/highlight";
+import { drawAnchor, drawMathBoxes, placeHost } from "../lib/highlight";
 import { mountGraphs } from "../lib/graphView";
 import { NoteCard } from "../chat/NoteCard";
 import type { PendingAttachment } from "../lib/files";
@@ -74,16 +74,28 @@ export const AnnotatedMarkdown = memo(function AnnotatedMarkdown({
       shown.push({ id: note.id, host });
     }
     mountGraphs(body);
+    drawMathBoxes(body);
     for (const id of hostsRef.current.keys()) if (!notes.some((n) => n.note.id === id)) hostsRef.current.delete(id);
     setOpen((prev) => (prev.length === shown.length && prev.every((p, i) => p.id === shown[i].id && p.host === shown[i].host) ? prev : shown));
     setMissing((prev) => (prev.join() === gone.join() ? prev : gone));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [html, anchorKey]);
 
+  // Formula boxes are measured: redraw when the text reflows or KaTeX's fonts arrive.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const redraw = () => body.querySelector(".katex mark") && drawMathBoxes(body);
+    const ro = new ResizeObserver(redraw);
+    ro.observe(body);
+    document.fonts?.ready.then(redraw);
+    return () => ro.disconnect();
+  }, []);
+
   const onBodyClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest(".note-host, .sd-graph")) return;
-    const hit = target.closest<HTMLElement>("mark[data-note], sup[data-note]");
+    const hit = target.closest<HTMLElement>("mark[data-note], sup[data-note], .sd-math-box");
     if (!hit || window.getSelection()?.toString()) return;
     const id = hit.dataset.note!;
     onToggleNote(id);
