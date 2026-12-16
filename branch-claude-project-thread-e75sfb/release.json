@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-project-thread-e75sfb",
+  "branch": "claude/project-thread-e75sfb",
+  "notes": "Save and show the error code on a failed Claude reply; own advice for every code",
+  "dataVersion": 1,
+  "builtAt": "2026-12-16T10:40:16.406Z",
+  "commit": "a0e8b9d18306afa49693924b0f4a88819fcd5128"
+}
