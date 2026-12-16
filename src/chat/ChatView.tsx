@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSentToTop } from "./useSentToTop";
-import type { Chat, Message, Note } from "./types";
+import type { Chat, Message, Note, NoteTurn } from "./types";
 import { markLast, uid } from "./types";
 import { MessageRow } from "./MessageRow";
 import { InputBox } from "./InputBox";
 import { SelectionReply } from "./SelectionReply";
-import { askClaude, errorCopy, type AskError } from "../platform/claude";
+import { askClaude, failure, type AskError } from "../platform/claude";
 import { tutorTools } from "../orchestrator/passOn";
 import { mainTurns, noteTurns, titleFrom, withImages } from "./prompts";
 import { attachmentImages, storedAttachment, type LabeledImage, type PendingAttachment } from "../lib/files";
@@ -67,7 +67,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
   const patchMessage = (id: string, patch: Partial<Message>) =>
     update((c) => ({ ...c, messages: c.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
   const patchNote = (id: string, fn: (n: Note) => Note) => update((c) => ({ ...c, notes: c.notes.map((n) => (n.id === id ? fn(n) : n)) }));
-  const setLastNoteTurn = (id: string, patch: { text?: string; error?: string }) =>
+  const setLastNoteTurn = (id: string, patch: Partial<NoteTurn>) =>
     patchNote(id, (n) => ({ ...n, turns: n.turns.map((t, i) => (i === n.turns.length - 1 ? { ...t, ...patch } : t)) }));
 
   // A sent message moves to the top of the view, and the answer comes in below it.
@@ -115,7 +115,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
       patchMessage(reply.id, { text: answer });
     } catch (e) {
       const err = e as AskError;
-      patchMessage(reply.id, { text: err.text ?? chatRef.current.messages.find((m) => m.id === reply.id)?.text ?? "", error: errorCopy(err) });
+      patchMessage(reply.id, { text: err.text ?? chatRef.current.messages.find((m) => m.id === reply.id)?.text ?? "", ...failure(err) });
     } finally {
       setGeneratingId(null);
       mainCtl.current = null;
@@ -139,7 +139,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
       setLastNoteTurn(noteId, { text: answer });
     } catch (e) {
       const err = e as AskError;
-      setLastNoteTurn(noteId, { ...(err.text !== undefined ? { text: err.text } : {}), error: errorCopy(err) });
+      setLastNoteTurn(noteId, { ...(err.text !== undefined ? { text: err.text } : {}), ...failure(err) });
     } finally {
       if (noteCtl.current === ctl) {
         noteCtl.current = null;

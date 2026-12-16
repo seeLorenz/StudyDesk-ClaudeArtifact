@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { Note } from "../chat/types";
+import type { Note, NoteTurn } from "../chat/types";
 import { markLast, uid } from "../chat/types";
 import { attachmentImages, storedAttachment, type PendingAttachment } from "../lib/files";
 import type { Anchor } from "../lib/highlight";
-import { askClaude, errorCopy, type AskError, type Turn } from "../platform/claude";
+import { askClaude, failure, type AskError, type Turn } from "../platform/claude";
 import { withImages } from "../chat/prompts";
 import { tutorTools } from "../orchestrator/passOn";
 import type { NoteEntry, NoteHandlers } from "./AnnotatedMarkdown";
@@ -36,7 +36,7 @@ export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) 
     [setNotes],
   );
   const setLast = useCallback(
-    (id: string, p: { text?: string; error?: string }) =>
+    (id: string, p: Partial<NoteTurn>) =>
       patch(id, (n) => ({ ...n, turns: n.turns.map((t, i) => (i === n.turns.length - 1 ? { ...t, ...p } : t)) })),
     [patch],
   );
@@ -54,7 +54,7 @@ export function useSideNotes({ notes, setNotes, turnsFor, onSettled }: Options) 
         setLast(noteId, { text: answer });
       } catch (e) {
         const err = e as AskError;
-        setLast(noteId, { ...(err.text !== undefined ? { text: err.text } : {}), error: errorCopy(err) });
+        setLast(noteId, { ...(err.text !== undefined ? { text: err.text } : {}), ...failure(err) });
       } finally {
         if (ctl.current === c) {
           ctl.current = null;

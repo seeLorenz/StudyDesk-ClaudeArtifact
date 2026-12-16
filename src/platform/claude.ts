@@ -209,7 +209,7 @@ function normalize(e: unknown): AskError {
   return { code: "upstream_error", message: String(e) };
 }
 
-/** What to tell the viewer for each failure. */
+/** What to tell the viewer for each failure (codes from the runtime's SampleErrorCode, plus our own). */
 export function errorCopy(e: AskError): string {
   switch (e.code) {
     case "cancelled":
@@ -217,6 +217,12 @@ export function errorCopy(e: AskError): string {
     case "not_granted":
     case "sampling_disabled":
       return "StudyDesk isn't allowed to use Claude in this view. Allow it in the artifact's permissions, then try again.";
+    case "not_declared":
+    case "capability_disabled":
+    case "capability_removed":
+      return "This page can't reach Claude right now. Reload the page; if that doesn't help, update your Claude app.";
+    case "tools_unavailable":
+      return "This view can't run StudyDesk's tools. Open StudyDesk in a browser or the Claude desktop app.";
     case "rate_limited":
       return "Claude is busy: StudyDesk sent too many requests at once, or your Claude plan reached its usage limit for now. Wait a minute, then try again.";
     case "session_expired":
@@ -229,9 +235,24 @@ export function errorCopy(e: AskError): string {
       return "Images can't be sent from this view. Describe the image in text instead.";
     case "refused":
       return "Claude declined to answer that. Try rephrasing the question.";
+    case "empty_completion":
+      return "Claude gave no answer this time. Rephrase the question or ask for less at once.";
+    // Malformed calls never reached Claude: resending can't help, so say whose fault it is.
+    case "invalid_request":
+    case "transform_error":
+    case "queue_overflow":
+      return "StudyDesk sent Claude a request it couldn't read. That's a StudyDesk bug: please report it with the error code below.";
+    // upstream_error, invalid_json and any code the runtime adds later: the runtime says to treat them as transient.
     default:
-      return "Something went wrong reaching Claude. Try again.";
+      return "Claude had a temporary problem. Try again in a minute.";
   }
+}
+
+/** What a failed reply saves: the copy, plus the code and the runtime's own message so a student can report it. */
+export function failure(e: AskError): { error: string; errorCode?: string; errorDetail?: string } {
+  const error = errorCopy(e);
+  if (e.code === "cancelled") return { error };
+  return { error, errorCode: e.code, ...(e.message ? { errorDetail: String(e.message).slice(0, 500) } : {}) };
 }
 
 // Outside claude.ai (local development) there is no Claude: answer with a
