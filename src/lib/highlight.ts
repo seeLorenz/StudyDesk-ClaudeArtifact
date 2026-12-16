@@ -175,6 +175,52 @@ export function drawAnchor(root: HTMLElement, noteId: string, anchor: Anchor, nu
 }
 
 /**
+ * Marks inside a formula cover single glyphs, so a marked formula showed gaps
+ * between symbols and between a fraction's rows. Paint one box behind each
+ * line of a formula's marked part instead (CSS keeps those marks clear).
+ * Measured, so call it again whenever the layout may have moved.
+ */
+export function drawMathBoxes(root: HTMLElement) {
+  root.querySelectorAll(".sd-math-box").forEach((b) => b.remove());
+  // Per formula and note: the line boxes (by KaTeX's unbreakable .base), each the union of its marks.
+  const boxes = new Map<string, { k: Element; mark: HTMLElement; l: number; t: number; r: number; b: number; lt: number; lb: number }[]>();
+  root.querySelectorAll<HTMLElement>(".katex mark.sd-anchor").forEach((mark) => {
+    const k = mark.closest(".katex")!;
+    const key = mark.dataset.note!;
+    const base = (mark.closest(".base") ?? k).getBoundingClientRect();
+    const list = boxes.get(key) ?? boxes.set(key, []).get(key)!;
+    for (const r of Array.from(mark.getClientRects())) {
+      let box = list.find((x) => x.k === k && base.top < x.lb && base.bottom > x.lt);
+      if (!box) list.push((box = { k, mark, l: r.left, t: r.top, r: r.right, b: r.bottom, lt: base.top, lb: base.bottom }));
+      box.l = Math.min(box.l, r.left);
+      box.t = Math.min(box.t, r.top);
+      box.r = Math.max(box.r, r.right);
+      box.b = Math.max(box.b, r.bottom);
+      box.lt = Math.min(box.lt, base.top);
+      box.lb = Math.max(box.lb, base.bottom);
+    }
+  });
+  for (const list of boxes.values())
+    for (const { k, mark, l, t, r, b } of list) {
+      const el = document.createElement("span");
+      el.className = mark.className.replace("sd-anchor", "sd-math-box");
+      el.dataset.note = mark.dataset.note;
+      k.prepend(el);
+      // Offsets from where the box lands, which also holds when the formula wraps.
+      // KaTeX's glyph boxes run tall: trim them to the band a text mark covers.
+      // Side padding only on a formula of its own: inline, it would overlap the next text mark.
+      const o = el.getBoundingClientRect();
+      const pad = k.parentElement!.classList.contains("katex-display") ? 0.15 : 0;
+      Object.assign(el.style, {
+        left: `calc(${l - o.left}px - ${pad}em)`,
+        top: `calc(${t - o.top}px + 0.15em)`,
+        width: `calc(${r - l}px + ${2 * pad}em)`,
+        height: `calc(${b - t}px - 0.3em)`,
+      });
+    }
+}
+
+/**
  * Put an open note's container right under the line it is about: after the
  * paragraph, list item, heading or formula that holds the end of its marked
  * passage. Several notes on the same block stack in the order placed.
