@@ -10,6 +10,8 @@ import { releaseDocFrom, type ReleaseDoc } from "../updates/plan";
 import { RELEASE_BRANCH, RELEASE_REPO } from "../updates/version";
 
 const folder = (dir: string) => join(dir, "releases");
+/** Made instead of the clone when git fails, so a failed check isn't read as "no release". */
+const UNREADABLE = ".unreadable";
 
 /** The session's step: fetch only the release.json files of the public releases branch. */
 export function releaseStepLines(dir: string, repo = RELEASE_REPO): string[] {
@@ -17,7 +19,7 @@ export function releaseStepLines(dir: string, repo = RELEASE_REPO): string[] {
   return [
     "NEXT STEP: check whether a newer StudyDesk release exists (this only reads the public releases branch).",
     "",
-    `Run: (git clone --quiet --depth 1 --branch ${RELEASE_BRANCH} --filter=blob:none --sparse https://github.com/${repo}.git ${d} && git -C ${d} sparse-checkout set --no-cone '/*/release.json') || mkdir -p ${d}`,
+    `Run: (git clone --quiet --depth 1 --branch ${RELEASE_BRANCH} --filter=blob:none --sparse https://github.com/${repo}.git ${d} && git -C ${d} sparse-checkout set --no-cone '/*/release.json') || mkdir -p ${d}/${UNREADABLE}`,
     "Then run this program again with the same arguments.",
   ];
 }
@@ -35,4 +37,10 @@ export function readReleases(dir: string, now: number): ReleaseDoc | null | unde
     }
   }
   return releaseDocFrom(list, now);
+}
+
+/** Tonight's log line when the session couldn't read the releases branch (wrong or renamed repository, no network), else null. */
+export function releaseCheckProblem(dir: string, repo = RELEASE_REPO): string | null {
+  if (!existsSync(join(folder(dir), UNREADABLE))) return null;
+  return `Couldn't check for a new StudyDesk version: the releases at github.com/${repo} couldn't be read, so automatic updates can't run. If this shows up again, update by hand with StudyDesk's install guide (INSTALL.md, choose "Update").`;
 }

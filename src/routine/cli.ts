@@ -16,7 +16,7 @@ import type { MasteryData } from "../platform/masteryStore";
 import type { OutboxDoc } from "./apply";
 import { deferredAsk, type PendingCall } from "./deferred";
 import { nightlySettings, runNightly, type NightInput, type RoutineDoc, type ScheduleInfo, type Write } from "./nightly";
-import { readReleases, releaseStepLines } from "./release";
+import { readReleases, releaseCheckProblem, releaseStepLines } from "./release";
 import { DIGEST_FILE, type Digest, type DigestSettings } from "./digest";
 import { seal, toB64 } from "./seal";
 import { COLLECTION_KINDS, COLLECTION_KIND_LIST, DOC_KINDS, DOC_KIND_LIST, diffSnapshots, emptySnapshot, joinSnapshot, type Snapshot } from "../updates/layout";
@@ -470,18 +470,20 @@ async function main(): Promise<void> {
     ]);
     return;
   }
+  // A line found after the night ran goes into the printed log and tonight's entry, the last in the routine document.
+  const addLine = (line: string) => {
+    result.log.push(line);
+    (result.writes.find((w) => w.path.join("/") === "routine")?.data as RoutineDoc | undefined)?.nights.at(-1)?.lines.push(line);
+  };
   const dg = profile?.digest;
   if (dg) {
     const step = await digestStep(dir, dg, result.digest);
     if (step) return say(step);
     const failed = readFileSync(join(dir, "digest-done"), "utf8").trim();
-    if (failed) {
-      const line = `The daily digest couldn't be sent to ${dg.repo} (${failed}). Check the repository and its token in your StudyDesk cloud environment.`;
-      result.log.push(line);
-      // The routine document was written before this line existed; it's tonight's night, last in the list.
-      (result.writes.find((w) => w.path.join("/") === "routine")?.data as RoutineDoc | undefined)?.nights.at(-1)?.lines.push(line);
-    }
+    if (failed) addLine(`The daily digest couldn't be sent to ${dg.repo} (${failed}). Check the repository and its token in your StudyDesk cloud environment.`);
   }
+  const unreadable = releaseCheckProblem(dir);
+  if (unreadable) addLine(unreadable);
   if (process.argv.includes("--saved")) {
     // Only a release desk updates itself; a developer's branch build stays as it is.
     const version = schedule?.version ?? "";

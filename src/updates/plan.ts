@@ -248,7 +248,7 @@ export function checkJobBody(repo = RELEASE_REPO): string {
 For this job you may clone into your scratchpad directory (nowhere else). Don't change the student's data except your job document.
 
 1. git clone --quiet --depth 1 --branch ${RELEASE_BRANCH} --filter=blob:none --no-checkout https://github.com/${repo}.git ${dir}
-   If the branch doesn't exist, report done with the answer [] (no release yet).
+   If the clone fails (for example the repository or the branch isn't found), report failed with git's error message: never answer [] then, or StudyDesk would say no release exists.
 2. In ${dir}, run exactly:
    ${LIST_RELEASES_SCRIPT}
    It prints one line: a JSON list.
