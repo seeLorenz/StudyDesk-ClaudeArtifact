@@ -1,0 +1,7 @@
+{
+  "version": "v1.3.4",
+  "notes": "Done quests show how each one really went: how much you got right, and a clear mark for quests you didn't finish or missed. When two nightly runs overlap, your answers are graded once and only one quest is written, so quests and mastery are no longer doubled. Quest answers hold no more pictures than grading can carry, so a hand-in with many PDF pages can't fail to be graded. The daily digest keeps tomorrow's quest when the night runs twice. A marked formula now gets one joined highlight instead of patchy marks, and the highlight colour is calmer, especially in dark mode.",
+  "dataVersion": 1,
+  "builtAt": "2026-12-16T08:12:02.119Z",
+  "commit": "19f4b927e850adc79800665f1e5a9af9da4f5cd2"
+}
