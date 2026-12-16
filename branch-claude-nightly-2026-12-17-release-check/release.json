@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-17-release-check",
+  "branch": "claude/nightly-2026-12-17-release-check",
+  "notes": "Release check: a failed clone is reported, never read as \"no release\"",
+  "dataVersion": 1,
+  "builtAt": "2026-12-16T23:52:02.968Z",
+  "commit": "3396bb6258e2fc1023e560871d4875622be2fd25"
+}
