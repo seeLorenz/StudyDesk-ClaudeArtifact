@@ -1,8 +1,0 @@
-{
-  "version": "branch-claude-nightly-2026-12-15-overlapping-check",
-  "branch": "claude/nightly-2026-12-15-overlapping-check",
-  "notes": "Courses' check: take the lowest free number, not a count",
-  "dataVersion": 1,
-  "builtAt": "2026-12-15T23:49:37.757Z",
-  "commit": "de34c195c34ae60ec1474127d9916619161d5c2b"
-}
