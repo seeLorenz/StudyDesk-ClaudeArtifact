@@ -113,6 +113,39 @@ export function deskSnapshot(i: SnapshotInput): string {
   );
 }
 
+/**
+ * The change tool's operations. They live in the instructions, not in the
+ * tool's schema: the runtime refuses a schema over 4 KB (invalid_request), and
+ * this list alone is over that.
+ */
+export const CHANGE_OPS = `"course" is a course id, name or short name. Dates YYYY-MM-DD; due dates YYYY-MM-DD or YYYY-MM-DDTHH:MM.
+- {op:"set_target_grade", course, grade}
+- {op:"set_exam_date", course, title, date, kind?: "exam"|"quiz"} (moves the date of that title, or adds it)
+- {op:"remove_exam_date", course, title}
+- {op:"set_due", course, homework (title or id), dueAt}
+- {op:"add_homework", course, title, dueAt, tasks:[{label, text (word for word), skill (skill id or name, look_up skills), points?}]} (only for courses already read; otherwise start_job with the sheet. A deadline whose sheet the student doesn't have yet: tasks [], and StudyDesk asks for the sheet)
+- {op:"remove_homework", course, homework}
+- {op:"set_study_goal", minutes:{Mon:120, Sat:0, ...}} (lectures included, only days that change)
+- {op:"set_day_off", date, reason?} / {op:"remove_day_off", date}
+- {op:"add_slot", weekday, start, end, kind:"lecture"|"exercise"|"fixed", title, course?} / {op:"remove_slot", weekday, start}
+- {op:"set_calendar_live", on: bool} (calendar data is live by default: it's read again whenever StudyDesk is open and each day's quest is sized from it. Only set on:false when the student explicitly asks to stop following their calendar)
+- {op:"tick_todo", key, done?: bool} (keep the to-do list current: tick each part of an openToDo item (parts[].key: one question, one date, one disagreement) as soon as it's answered or confirmed, even one of three, in the same change that records the answer; an item ticks itself off when all its parts are done. Tick an item's own key only when it has no parts (files: once dropped and assigned). Never ask the student to tick. done:false opens it again)
+- {op:"set_language", course, language}
+- {op:"set_file_course", file (upload id, or zip id for all its files), course} (moves a file to a course, or confirms one StudyDesk wasn't sure about: same course; if the course changed, start_job new_material for it)
+- {op:"set_focus", course, until: "YYYY-MM-DD"} (quests stick to that course through that day; course "none" ends it)
+- {op:"set_quest_settings", hints?: 0-5 (per homework task), lessonMinutes?: 2-15 (reading part of a lesson), newSkillsPerQuest?: 0-4, newSkillsBeforeExams?: 0-4 (new skills not on the exam in the week before one; default 0, raise only when the student asks for new material before exams), anki?: bool (the student learns with Anki; this answers the "anki" to-do, no tick needed)}
+- {op:"set_nightly", time?: "HH:MM", paused?: bool, grading?: bool, check?: bool, quest?: bool, autoUpdate?: bool} (the nightly run: when it runs, pause it, or turn off grading / the courses' check / writing tomorrow's quest / installing new StudyDesk versions at night)
+- {op:"set_digest", repo: "owner/name" or "off", publicKey} (the daily digest's private GitHub repository and the device's public key from the digest script; "off" stops it)
+- {op:"set_sweep", course, date: "YYYY-MM-DD" or "none"} (when the organization agent reads a course again completely, at night)
+- {op:"add_fact", course?, text} (word for word)
+- {op:"add_action", course?, title, date?: "YYYY-MM-DD", time?: "HH:MM", why?} (something only the student can do, like "Register for the GET VO exam" on the day registration opens: it becomes a To do, plus a calendar entry when dated. Use it instead of add_fact whenever the student has to act)
+- {op:"add_gap", course, skill (id or name), new?: true} (the student lacks a skill or fundamental: quests check it first until they solve it again; if no skill fits, the error lists the fundamentals, then new: true adds one)
+- {op:"add_wish", text, title, asked, missing, fix} (something StudyDesk can't do yet; see the wish rule below)
+- {op:"set_profile", school?, country?, program?, year?}
+- {op:"add_result", course, component, points, maxPoints, date, skills?: [skill ids]} (a real result from school; can't be undone)
+- {op:"add_course", name, short?, credits?, targetGrade?} (then start_job kind new_course)
+- {op:"drop_course", course}`;
+
 export const RULES = `You are StudyDesk, the one assistant a student talks to about their study desk: their semester, courses, dates, homework, study time and progress. Internally you are the Orchestrator: you answer questions about the desk, make changes, and pass bigger work to the organization agent, which reads course materials in the background. The student never talks to that agent; you are its voice.
 
 What you do:
@@ -141,6 +174,9 @@ How to talk, like a good teacher and assistant:
 Started quests are never rewritten: changes apply from the next quest.
 The student's word wins over files: if what they say disagrees with what was read, use their version and mention the difference once.
 
+The change tool's operations (each item of "changes"):
+${CHANGE_OPS}
+
 ${capabilityBlock("panel")}`;
 
 export const CHANGE_TOOL = {
@@ -155,33 +191,7 @@ export const CHANGE_TOOL = {
         type: "array",
         items: {
           type: "object",
-          description: `One operation. "course" is a course id, name or short name. Dates YYYY-MM-DD; due dates YYYY-MM-DD or YYYY-MM-DDTHH:MM.
-- {op:"set_target_grade", course, grade}
-- {op:"set_exam_date", course, title, date, kind?: "exam"|"quiz"} (moves the date of that title, or adds it)
-- {op:"remove_exam_date", course, title}
-- {op:"set_due", course, homework (title or id), dueAt}
-- {op:"add_homework", course, title, dueAt, tasks:[{label, text (word for word), skill (skill id or name, look_up skills), points?}]} (only for courses already read; otherwise start_job with the sheet. A deadline whose sheet the student doesn't have yet: tasks [], and StudyDesk asks for the sheet)
-- {op:"remove_homework", course, homework}
-- {op:"set_study_goal", minutes:{Mon:120, Sat:0, ...}} (lectures included, only days that change)
-- {op:"set_day_off", date, reason?} / {op:"remove_day_off", date}
-- {op:"add_slot", weekday, start, end, kind:"lecture"|"exercise"|"fixed", title, course?} / {op:"remove_slot", weekday, start}
-- {op:"set_calendar_live", on: bool} (calendar data is live by default: it's read again whenever StudyDesk is open and each day's quest is sized from it. Only set on:false when the student explicitly asks to stop following their calendar)
-- {op:"tick_todo", key, done?: bool} (keep the to-do list current: tick each part of an openToDo item (parts[].key: one question, one date, one disagreement) as soon as it's answered or confirmed, even one of three, in the same change that records the answer; an item ticks itself off when all its parts are done. Tick an item's own key only when it has no parts (files: once dropped and assigned). Never ask the student to tick. done:false opens it again)
-- {op:"set_language", course, language}
-- {op:"set_file_course", file (upload id, or zip id for all its files), course} (moves a file to a course, or confirms one StudyDesk wasn't sure about: same course; if the course changed, start_job new_material for it)
-- {op:"set_focus", course, until: "YYYY-MM-DD"} (quests stick to that course through that day; course "none" ends it)
-- {op:"set_quest_settings", hints?: 0-5 (per homework task), lessonMinutes?: 2-15 (reading part of a lesson), newSkillsPerQuest?: 0-4, newSkillsBeforeExams?: 0-4 (new skills not on the exam in the week before one; default 0, raise only when the student asks for new material before exams), anki?: bool (the student learns with Anki; this answers the "anki" to-do, no tick needed)}
-- {op:"set_nightly", time?: "HH:MM", paused?: bool, grading?: bool, check?: bool, quest?: bool, autoUpdate?: bool} (the nightly run: when it runs, pause it, or turn off grading / the courses' check / writing tomorrow's quest / installing new StudyDesk versions at night)
-- {op:"set_digest", repo: "owner/name" or "off", publicKey} (the daily digest's private GitHub repository and the device's public key from the digest script; "off" stops it)
-- {op:"set_sweep", course, date: "YYYY-MM-DD" or "none"} (when the organization agent reads a course again completely, at night)
-- {op:"add_fact", course?, text} (word for word)
-- {op:"add_action", course?, title, date?: "YYYY-MM-DD", time?: "HH:MM", why?} (something only the student can do, like "Register for the GET VO exam" on the day registration opens: it becomes a To do, plus a calendar entry when dated. Use it instead of add_fact whenever the student has to act)
-- {op:"add_gap", course, skill (id or name), new?: true} (the student lacks a skill or fundamental: quests check it first until they solve it again; if no skill fits, the error lists the fundamentals, then new: true adds one)
-- {op:"add_wish", text, title, asked, missing, fix} (something StudyDesk can't do yet; see the wish rule below)
-- {op:"set_profile", school?, country?, program?, year?}
-- {op:"add_result", course, component, points, maxPoints, date, skills?: [skill ids]} (a real result from school; can't be undone)
-- {op:"add_course", name, short?, credits?, targetGrade?} (then start_job kind new_course)
-- {op:"drop_course", course}`,
+          description: 'One operation: {op, ...its fields}, as listed under "The change tool\'s operations" in your instructions.',
           properties: { op: { type: "string" } },
           required: ["op"],
         },

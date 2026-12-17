@@ -39,10 +39,10 @@ function passOnTool(where: string, onMark: (line: string) => void): Claude.sampl
 function gapTool(where: string, onMark: (line: string) => void, courses: string[]): Claude.sample.SampleTool {
   return {
     name: "note_gap",
-    description: `Saves a gap you noticed in the student's fundamentals or a course skill (they're unsure of it, got it wrong, or say they lack it), so their next quests check it. Call it without asking, once per gap. If the skill isn't in the course yet, the result lists the course's fundamentals: use one of those ids, or call again with new: true. Don't mention it in your answer: the page shows it. Their courses: ${courses.join("; ")}.`,
+    description: `Saves a gap you noticed in the student's fundamentals or a course skill (they're unsure of it, got it wrong, or say they lack it), so their next quests check it. Call it without asking, once per gap. If the skill isn't in the course yet, the result lists the course's fundamentals: use one of those ids, or call again with new: true. Don't mention it in your answer: the page shows it.`,
     inputSchema: schema(
       {
-        course: { type: "string", description: "The course it matters for, as listed." },
+        course: { type: "string", description: `The course it matters for, one of: ${courses.join("; ")}.` },
         skill: { type: "string", description: "A skill id from an earlier result, or a short skill name in the course's language, like \"Divide by a fraction\"." },
         new: { type: "boolean", description: "true: add it as a new fundamental." },
       },
@@ -67,6 +67,10 @@ function gapTool(where: string, onMark: (line: string) => void, courses: string[
 /** The tools every tutor call gets; none where this view can't run page tools. */
 export async function tutorTools(where: string, onMark: (line: string) => void): Promise<Claude.sample.SampleTool[] | undefined> {
   if (!(await canUseTools().catch(() => false))) return undefined;
-  const courses = latestOf("draft")?.courses.map((c) => c.name) ?? [];
+  return tutorToolList(where, onMark, latestOf("draft")?.courses.map((c) => c.name) ?? []);
+}
+
+/** The tutor's tools for these course names. */
+export function tutorToolList(where: string, onMark: (line: string) => void, courses: string[]): Claude.sample.SampleTool[] {
   return [passOnTool(where, onMark), ...(courses.length ? [gapTool(where, onMark, courses)] : [])];
 }
