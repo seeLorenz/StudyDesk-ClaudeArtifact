@@ -1,7 +1,9 @@
 // @vitest-environment node
 // (jsdom's Uint8Array differs from Node's, which confuses fflate in tests only.)
 import { describe, expect, it } from "vitest";
-import { releaseStepLines } from "../src/routine/release";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { readReleases, releaseCheckProblem, releaseStepLines } from "../src/routine/release";
 import { strToU8, zipSync } from "fflate";
 import { compareVersions, newestRelease, parseVersion } from "../src/updates/version";
 import { countDocs, diffSnapshots, docPath, emptySnapshot, kindOf, toSnapshot, type Snapshot } from "../src/updates/layout";
@@ -242,6 +244,24 @@ describe("the nightly release check", () => {
   it("leaves the git command to the session", () => {
     expect(releaseStepLines("/w").join("\n")).toContain("--branch releases");
   });
+  it("tells a failed clone apart from no release", () => {
+    // The step's fallback when git fails (repository renamed, no network): only the marker folder exists.
+    expect(releaseStepLines("/w").join("\n")).toContain("|| mkdir -p /w/releases/.unreadable");
+    const base = `/tmp/sd-rel-${Date.now()}`;
+    const failed = join(base, "failed");
+    mkdirSync(join(failed, "releases", ".unreadable"), { recursive: true });
+    expect(readReleases(failed, 1)).toBeNull();
+    expect(releaseCheckProblem(failed, "someone/studydesk")).toContain("github.com/someone/studydesk couldn't be read");
+    // A clone that worked: releases are read and nothing is logged.
+    const ok = join(base, "ok");
+    mkdirSync(join(ok, "releases", "v1.2"), { recursive: true });
+    writeFileSync(join(ok, "releases", "v1.2", "release.json"), JSON.stringify({ version: "v1.2", notes: "n", dataVersion: 1 }));
+    expect(readReleases(ok, 1)?.latest).toBe("v1.2");
+    expect(releaseCheckProblem(ok)).toBeNull();
+    // Before the step ran there's no answer yet, and no line either.
+    expect(readReleases(join(ok, "none"), 1)).toBeUndefined();
+    expect(releaseCheckProblem(join(ok, "none"))).toBeNull();
+  });
 });
 
 describe("read-only mode", () => {
@@ -310,7 +330,7 @@ describe("checking for updates by hand, and what's new", () => {
     const body = checkJobBody("someone/studydesk");
     expect(body).toContain("--branch releases --filter=blob:none --no-checkout https://github.com/someone/studydesk.git");
     expect(body).toContain(LIST_RELEASES_SCRIPT);
-    expect(body).toMatch(/answer \[\]/);
+    expect(body).toMatch(/clone fails.*report failed/);
   });
   it("keeps a running check in the update state", () => {
     expect(readUpdates({ check: { jobId: "j1", startedAt: 5 } }).check).toEqual({ jobId: "j1", startedAt: 5 });
