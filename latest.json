@@ -1,7 +1,7 @@
 {
-  "version": "v1.3.4",
-  "notes": "Done quests show how each one really went: how much you got right, and a clear mark for quests you didn't finish or missed. When two nightly runs overlap, your answers are graded once and only one quest is written, so quests and mastery are no longer doubled. Quest answers hold no more pictures than grading can carry, so a hand-in with many PDF pages can't fail to be graded. The daily digest keeps tomorrow's quest when the night runs twice. A marked formula now gets one joined highlight instead of patchy marks, and the highlight colour is calmer, especially in dark mode.",
+  "version": "v1.3.5",
+  "notes": "When Claude can't answer, you now see the reason and advice on what to do about it. If the desk can't reach the update server, it says so instead of claiming there is no new version. When two nightly runs overlap, each course check is saved only once, so the same homework sheet no longer shows up twice, and a check waiting its turn is no longer lost.",
   "dataVersion": 1,
-  "builtAt": "2026-12-16T08:12:02.119Z",
-  "commit": "19f4b927e850adc79800665f1e5a9af9da4f5cd2"
+  "builtAt": "2026-12-17T07:12:30.314Z",
+  "commit": "3f94fbdda3807860fbbac840bcd0ec1019a1a466"
 }

@@ -1,0 +1,7 @@
+{
+  "version": "v1.3.5",
+  "notes": "When Claude can't answer, you now see the reason and advice on what to do about it. If the desk can't reach the update server, it says so instead of claiming there is no new version. When two nightly runs overlap, each course check is saved only once, so the same homework sheet no longer shows up twice, and a check waiting its turn is no longer lost.",
+  "dataVersion": 1,
+  "builtAt": "2026-12-17T07:12:30.314Z",
+  "commit": "3f94fbdda3807860fbbac840bcd0ec1019a1a466"
+}
