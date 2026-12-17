@@ -61,6 +61,7 @@ export const MessageRow = memo(function MessageRow({ message, notes, generating,
       {generating && !message.text && <p className="thinking">Thinking…</p>}
       {message.marks?.map((m, i) => <p key={i} className="tool-mark">{m}</p>)}
       {message.error && <p className="error-line">{message.error}</p>}
+      {message.errorCode && <p className="error-code" title={message.errorDetail}>Error code: {message.errorCode}</p>}
     </div>
   );
 });

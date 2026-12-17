@@ -19,7 +19,7 @@ import { readingOf } from "../quests/reading";
 import { AnnotatedMarkdown } from "../notes/AnnotatedMarkdown";
 import { useSideNotes } from "../notes/useSideNotes";
 import { calendarForClaude, readCalendar, type CalendarError } from "../platform/calendar";
-import { askClaude, canUseTools, claudeAvailable, errorCopy, maxImages, type AskError } from "../platform/claude";
+import { askClaude, canUseTools, claudeAvailable, errorCopy, failure, maxImages, type AskError } from "../platform/claude";
 import { publish, subscribe, type Topics } from "../platform/deskBus";
 import { TodoList } from "../onboarding/TodoList";
 import { checkHandoff, NIGHTLY_ENV, type HandoffSetup } from "../platform/handoff";
@@ -758,7 +758,7 @@ export function OrchestratorPanel(props: Props) {
       }
     } catch (e) {
       const err = e as AskError;
-      patch({ error: err?.code === "cancelled" ? "Stopped." : message(e), text: err?.text ?? messagesRef.current.find((m) => m.id === reply.id)?.text ?? "" });
+      patch({ ...(typeof err?.code === "string" ? failure(err) : { error: message(e) }), text: err?.text ?? messagesRef.current.find((m) => m.id === reply.id)?.text ?? "" });
     } finally {
       ctl.current = null;
       setBusy(null);
@@ -1121,6 +1121,11 @@ export function OrchestratorPanel(props: Props) {
                       </button>
                     )}
                   </div>
+                )}
+                {m.errorCode && !answeredLater(messages, m.id) && (
+                  <p className="error-code" title={m.errorDetail}>
+                    Error code: {m.errorCode}
+                  </p>
                 )}
                 {deskNow &&
                   (m.cards ?? []).map((c, i) => (

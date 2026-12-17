@@ -32,6 +32,9 @@ export type OrchMessage = {
   /** What the dropped files turned into (zips opened, videos found). */
   intake?: import("../onboarding/types").IntakeReport;
   error?: string;
+  /** A failed reply's code and the runtime's own message, kept so a student can report it. */
+  errorCode?: string;
+  errorDetail?: string;
   /** Where the student was, and what they had selected, when they wrote. */
   screen?: string;
   quote?: string;

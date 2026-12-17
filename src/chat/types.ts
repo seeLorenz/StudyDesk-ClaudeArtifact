@@ -21,11 +21,14 @@ export type Message = {
   attachments?: Attachment[];
   createdAt: number;
   error?: string;
+  /** A failed reply's code and the runtime's own message, kept so a student can report it. */
+  errorCode?: string;
+  errorDetail?: string;
   /** What the tutor's tools really did (a remark passed on, a gap saved), shown quietly under the answer. */
   marks?: string[];
 };
 
-export type NoteTurn = { role: "user" | "assistant"; text: string; error?: string; attachments?: Attachment[]; marks?: string[] };
+export type NoteTurn = { role: "user" | "assistant"; text: string; error?: string; errorCode?: string; errorDetail?: string; attachments?: Attachment[]; marks?: string[] };
 
 /** A side note: a question about a passage of one message, answered outside the main chat. */
 export type Note = {

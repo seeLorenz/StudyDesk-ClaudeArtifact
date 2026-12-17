@@ -78,6 +78,7 @@ export function NoteCard({ note, number, busy, missing, onCollapse, onDelete, on
               {t.text ? <Markdown text={t.text} /> : busy && i === note.turns.length - 1 ? <p className="thinking">Thinking…</p> : null}
               {t.marks?.map((m, i) => <p key={i} className="tool-mark">{m}</p>)}
               {t.error && <p className="error-line">{t.error}</p>}
+              {t.errorCode && <p className="error-code" title={t.errorDetail}>Error code: {t.errorCode}</p>}
             </div>
           ),
         )}

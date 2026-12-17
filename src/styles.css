@@ -540,6 +540,13 @@ sup.sd-ref > span {
   color: var(--danger);
   font-size: 14px;
 }
+/* Small print under a failed reply, so a student can report the code. */
+.error-code {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  user-select: text;
+}
 
 /* ---------- side notes ---------- */
 /* An open note unfolds inside the answer, right under the line it is about. */
