@@ -3554,12 +3554,13 @@ function releaseDocFrom(list, now) {
   return newest ? { latest: newest.version, notes: newest.notes, dataVersion: newest.dataVersion, checkedAt: now, releases, main: main2, builds: sorted } : null;
 }
 const folder = (dir) => join(dir, "releases");
+const UNREADABLE = ".unreadable";
 function releaseStepLines(dir, repo = RELEASE_REPO) {
   const d = folder(dir);
   return [
     "NEXT STEP: check whether a newer StudyDesk release exists (this only reads the public releases branch).",
     "",
-    `Run: (git clone --quiet --depth 1 --branch ${RELEASE_BRANCH} --filter=blob:none --sparse https://github.com/${repo}.git ${d} && git -C ${d} sparse-checkout set --no-cone '/*/release.json') || mkdir -p ${d}`,
+    `Run: (git clone --quiet --depth 1 --branch ${RELEASE_BRANCH} --filter=blob:none --sparse https://github.com/${repo}.git ${d} && git -C ${d} sparse-checkout set --no-cone '/*/release.json') || mkdir -p ${d}/${UNREADABLE}`,
     "Then run this program again with the same arguments."
   ];
 }
@@ -3574,6 +3575,10 @@ function readReleases(dir, now) {
     }
   }
   return releaseDocFrom(list, now);
+}
+function releaseCheckProblem(dir, repo = RELEASE_REPO) {
+  if (!existsSync(join(folder(dir), UNREADABLE))) return null;
+  return `Couldn't check for a new StudyDesk version: the releases at github.com/${repo} couldn't be read, so automatic updates can't run. If this shows up again, update by hand with StudyDesk's install guide (INSTALL.md, choose "Update").`;
 }
 const SEAL_ALG = "X25519-HKDF-SHA256-AES-256-GCM";
 const INFO = "studydesk-digest v1";
@@ -4227,17 +4232,19 @@ async function main() {
     ]);
     return;
   }
+  const addLine = (line) => {
+    result.log.push(line);
+    result.writes.find((w) => w.path.join("/") === "routine")?.data?.nights.at(-1)?.lines.push(line);
+  };
   const dg = profile?.digest;
   if (dg) {
     const step2 = await digestStep(dir, dg, result.digest);
     if (step2) return say(step2);
     const failed = readFileSync(join(dir, "digest-done"), "utf8").trim();
-    if (failed) {
-      const line = `The daily digest couldn't be sent to ${dg.repo} (${failed}). Check the repository and its token in your StudyDesk cloud environment.`;
-      result.log.push(line);
-      result.writes.find((w) => w.path.join("/") === "routine")?.data?.nights.at(-1)?.lines.push(line);
-    }
+    if (failed) addLine(`The daily digest couldn't be sent to ${dg.repo} (${failed}). Check the repository and its token in your StudyDesk cloud environment.`);
   }
+  const unreadable = releaseCheckProblem(dir);
+  if (unreadable) addLine(unreadable);
   if (process.argv.includes("--saved")) {
     const version = schedule?.version ?? "";
     if (!dry && nightlySettings(profile?.nightly).autoUpdate && isRelease(version) && autoUpdateStep(dir, url, readReleases(dir, night.now) ?? null, version)) return;

@@ -1,8 +1,8 @@
 {
   "version": "main",
   "branch": "main",
-  "notes": "Merge pull request #94 from seeLorenz/claude/project-thread-xogd4w",
+  "notes": "Merge pull request #96 from seeLorenz/claude/nightly-2026-12-17-release-check",
   "dataVersion": 1,
-  "builtAt": "2026-12-16T08:08:34.759Z",
-  "commit": "19f4b927e850adc79800665f1e5a9af9da4f5cd2"
+  "builtAt": "2026-12-17T07:10:43.161Z",
+  "commit": "18ad458537901b627b542b34349d9dd0f15eed2b"
 }
