@@ -1,8 +1,0 @@
-{
-  "version": "branch-claude-nightly-2026-12-18-organize-invalid-request",
-  "branch": "claude/nightly-2026-12-18-organize-invalid-request",
-  "notes": "Organize chat: move the change operations out of the tool schema (over 4 KB -> invalid_request)",
-  "dataVersion": 1,
-  "builtAt": "2026-12-17T23:50:46.992Z",
-  "commit": "d3ee290cec45b792723776b5bf266e5959efeae6"
-}
