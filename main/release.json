@@ -1,8 +1,8 @@
 {
   "version": "main",
   "branch": "main",
-  "notes": "Merge pull request #96 from seeLorenz/claude/nightly-2026-12-17-release-check",
+  "notes": "Merge pull request #97 from seeLorenz/claude/nightly-2026-12-18-organize-invalid-request",
   "dataVersion": 1,
-  "builtAt": "2026-12-17T07:10:43.161Z",
-  "commit": "18ad458537901b627b542b34349d9dd0f15eed2b"
+  "builtAt": "2026-12-18T08:08:23.745Z",
+  "commit": "64d232e8445996b3c20124f931a500401000b96c"
 }
