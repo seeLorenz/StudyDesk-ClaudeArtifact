@@ -14,7 +14,7 @@ import { openMasteryStore, type MasteryData, type MasteryStore } from "../platfo
 import { openQuestStore, type QuestStore } from "../platform/questStore";
 import { QUEST_CONFIG, partMinutes } from "./config";
 import { allHandedIn, answerUnlocked, emptyProgress, emptyWork, handIn, isFinished, questOutcome, ungraded } from "./handin";
-import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, type PlanResult } from "./plan";
+import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, recentMistakes, type PlanResult } from "./plan";
 import { ProblemCard, clock } from "./ProblemCard";
 import { sampleGradingAsk, sampleSemester, sampleWriter } from "./seed";
 import type { AnswerFile, ProblemPart, ProblemWork, Quest, QuestPart, QuestProgress, QuestRecord, Rating, Semester } from "./types";
@@ -300,8 +300,9 @@ export function QuestPage({ onStartSetup, command }: { onStartSetup: () => void;
       try {
         const { states } = replay(mastery.skills, mastery.attempts, mastery.reviews);
         const knownIds = [...states.values()].filter((s) => s.stage === "mastered" || s.stage === "retained").map((s) => s.skillId);
-        const feel = recentFeel(records, (id) => semester.skills.find((s) => s.id === id)?.name, today);
-        const writer = data.live ? claudeWriter(semester, res.quest, knownIds, askClaude, undefined, feel) : sampleWriter(semester.skills);
+        const skillName = (id: string) => semester.skills.find((s) => s.id === id)?.name;
+        const past = { feel: recentFeel(records, skillName, today), mistakes: recentMistakes(records, skillName, today) };
+        const writer = data.live ? claudeWriter(semester, res.quest, knownIds, askClaude, undefined, past) : sampleWriter(semester.skills);
         addAnki(res.quest, records, semester);
         const carried = carriedOver(records, res.quest);
         if (carried.length) {

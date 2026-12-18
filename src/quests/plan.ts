@@ -595,6 +595,39 @@ export function recentBlockers(records: Array<{ quest: Quest; progress: { work: 
   return out;
 }
 
+type GradedWork = { answerText?: string; files?: unknown[]; verdict?: string; slipAnswer?: string | null; firstWrongStep?: string | null; fundamentalSkillId?: string | null };
+
+/**
+ * The grader's "first wrong step" on recent wrong answers, by skill id, newest first and at most 2 per skill, for the quest writer.
+ * Filed under the problem's skill and under the fundamental the grader blamed. A later clean solve of a skill clears what it holds.
+ * Wrong = not understood, or a slip the student said was a real mistake (as in the mistake review). Blank answers and the placement check teach nothing about reasoning.
+ */
+export function recentMistakes(
+  records: Array<{ quest: Quest; progress: { work: Record<string, GradedWork> } }>,
+  skillName: (id: string) => string | undefined,
+  today: Day,
+): Record<string, string[]> {
+  const since = addDays(today, -14);
+  const out: Record<string, string[]> = {};
+  for (const r of [...records].sort((a, b) => (a.quest.date === b.quest.date ? a.quest.createdAt - b.quest.createdAt : a.quest.date < b.quest.date ? -1 : 1))) {
+    if (r.quest.date < since) continue;
+    for (const part of r.quest.parts) {
+      if (part.kind === "learn" || part.check) continue;
+      for (const p of part.problems) {
+        const w = r.progress.work[p.id];
+        if (w?.verdict === "solved") delete out[p.skillId];
+        const wrong = w?.verdict === "not_understood" || (w?.verdict === "slip" && w.slipAnswer === "disputed");
+        const step = w?.firstWrongStep?.trim();
+        if (!wrong || !step || !(w.answerText?.trim() || w.files?.length)) continue;
+        const cause = w.fundamentalSkillId && w.fundamentalSkillId !== p.skillId ? skillName(w.fundamentalSkillId) : undefined;
+        const line = `${skillName(p.skillId) ?? "a problem"} (${part.kind === "assignment" ? "homework" : part.kind}, ${r.quest.date}): went wrong at "${step.length > 300 ? `${step.slice(0, 300)}…` : step}"${cause ? `; the grader traced it to: ${cause}` : ""}`;
+        for (const id of new Set([p.skillId, w.fundamentalSkillId ?? p.skillId])) out[id] = [line, ...(out[id] ?? []).filter((l) => l !== line)].slice(0, 2);
+      }
+    }
+  }
+  return out;
+}
+
 /** Assignment tasks handed in through any quest. */
 export function doneTasks(records: Array<{ quest: Quest; progress: { work: Record<string, { attemptId?: string }> } }>): Set<string> {
   const done = new Set<string>();

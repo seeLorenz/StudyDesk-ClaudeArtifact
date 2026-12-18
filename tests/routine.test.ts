@@ -200,6 +200,30 @@ describe("the nightly run", () => {
   });
 });
 
+describe("the nightly quest learns from the student", () => {
+  it("passes how parts felt and the grader's wrong steps into tomorrow's quest", async () => {
+    const rec = handedInRecord();
+    const practice = rec.quest.parts.find((p) => p.kind === "practice") as ProblemPart;
+    const [p1] = practice.problems;
+    rec.progress.work[p1.id] = { ...rec.progress.work[p1.id], attemptId: "a1", verdict: "not_understood", points: 0, firstWrongStep: "cancelled n! against (n+1) instead of (n+1)!", feedback: "f" };
+    rec.progress.ratings = { [practice.id]: "hard" };
+    const answers = new Map<string, string>();
+    const prompts: string[] = [];
+    for (let round = 0; round < 6; round++) {
+      freeze();
+      const d = deferredAsk(answers);
+      if ((await runNightly(input({ records: [rec] }), d)).kind === "done") break;
+      for (const p of d.pending) {
+        if (p.label.startsWith("Writing tomorrow's quest")) prompts.push(p.turns[0].content);
+        answers.set(p.id, await answer(p.label, p.turns));
+      }
+    }
+    const all = prompts.join("\n");
+    expect(all).toContain("too hard");
+    expect(all).toContain('went wrong at "cancelled n! against (n+1) instead of (n+1)!"');
+  });
+});
+
 describe("merging the outbox", () => {
   it("adds grades without touching answers, and keeps grades given in the meantime", () => {
     const rec = handedInRecord();

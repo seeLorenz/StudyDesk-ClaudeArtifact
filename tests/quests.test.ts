@@ -392,6 +392,55 @@ describe("hand-in and the gate", () => {
     expect(prompt).toContain("Hints used: 1");
   });
 
+  it("hands the writer the student's recent wrong steps, cleared by a later clean solve", async () => {
+    const { recentMistakes } = await import("../src/quests/plan");
+    const name = (id: string) => SAMPLE_SKILLS.find((s) => s.id === id)?.name;
+    const MON = addDays(TUE, -1);
+    const q = (date: string, createdAt: number) => ({ ...plan(), id: `q_${date}_${createdAt}`, date, createdAt });
+    const hw = (x: Quest) => (x.parts.find((p) => p.kind === "assignment") as ProblemPart).problems;
+    const ratio = (x: Quest) => (x.parts[2] as ProblemPart).problems[0];
+    const w = (o: object) => ({ answerText: "my work", files: [], ...o });
+    const mon = q(MON, 1);
+    const monWork = {
+      // 4.2a wrong, blamed on a fundamental: filed under both skills
+      [hw(mon)[0].id]: w({ verdict: "not_understood", firstWrongStep: "ratio (2n+2)!/(2n)! = 2", fundamentalSkillId: "sk_factorial-quotients" }),
+      // a slip still waiting for the student's answer, a blank answer, and the lesson's ratio problem: not reasoning mistakes yet
+      [hw(mon)[1].id]: w({ verdict: "slip", slipAnswer: null, firstWrongStep: "last line" }),
+      [ratio(mon).id]: w({ answerText: "", verdict: "not_understood", firstWrongStep: "No answer." }),
+    };
+    const old = q(addDays(TUE, -20), 0);
+    const oldWork = { [ratio(old).id]: w({ verdict: "not_understood", firstWrongStep: "too old" }) };
+    let m = recentMistakes([{ quest: mon, progress: { work: monWork } }, { quest: old, progress: { work: oldWork } }], name, TUE);
+    expect(Object.keys(m).sort()).toEqual([hw(mon)[0].skillId, "sk_factorial-quotients"].sort());
+    expect(m["sk_factorial-quotients"][0]).toContain('went wrong at "ratio (2n+2)!/(2n)! = 2"; the grader traced it to: ' + name("sk_factorial-quotients"));
+    // A disputed slip counts; the same skill solved cleanly later the same day clears it, wrong again later brings it back.
+    const tue = q(TUE, 2);
+    const tueWork = { [ratio(tue).id]: w({ verdict: "solved" }) };
+    const sameDayEarlier = q(TUE, 1);
+    const earlierWork = { [ratio(sameDayEarlier).id]: w({ verdict: "slip", slipAnswer: "disputed", firstWrongStep: "limit 1 means converges" }) };
+    m = recentMistakes([{ quest: tue, progress: { work: tueWork } }, { quest: sameDayEarlier, progress: { work: earlierWork } }], name, TUE);
+    expect(m[ratio(tue).skillId]).toBeUndefined();
+    m = recentMistakes([{ quest: tue, progress: { work: earlierWork } }, { quest: sameDayEarlier, progress: { work: tueWork } }], name, TUE);
+    expect(m[ratio(tue).skillId][0]).toContain(`${name(ratio(tue).skillId)} (lesson, ${TUE}): went wrong at "limit 1 means converges"`);
+    // Newest first, at most 2 per skill.
+    const days = [-4, -3, -2].map((d, i) => ({ quest: q(addDays(TUE, d), i), progress: { work: { [hw(mon)[0].id]: w({ verdict: "not_understood", firstWrongStep: `step ${d}` }) } } }));
+    m = recentMistakes(days, name, TUE);
+    expect(m[hw(mon)[0].skillId].map((l) => l.match(/step -\d/)![0])).toEqual(["step -2", "step -3"]);
+    expect(recentMistakes([], name, TUE)).toEqual({});
+  });
+
+  it("puts the wrong steps only into the parts on those skills", async () => {
+    const { lessonTurns, assignmentTurns } = await import("../src/quests/write");
+    const q = await writeQuest(plan(), sampleWriter(SAMPLE_SKILLS));
+    const hw = q.parts.find((p) => p.kind === "assignment") as ProblemPart;
+    const lessons = q.parts.filter((p) => p.kind === "lesson") as ProblemPart[];
+    const ctx = { course: sem.courses[0], skills: new Map(SAMPLE_SKILLS.map((s) => [s.id, s])), known: [], feel: [], mistakes: { [lessons[1].skillIds![0]]: ["Ratio test: went wrong at \"limit 1 means converges\""] } };
+    expect(lessonTurns(q, lessons[1], ctx)[0].content).toContain("limit 1 means converges");
+    expect(lessonTurns(q, lessons[0], ctx)[0].content).not.toContain("went wrong");
+    expect(hw.problems[0].skillId).toBe(lessons[1].skillIds![0]);
+    expect(assignmentTurns(hw, ctx)[0].content).toContain("limit 1 means converges");
+  });
+
   it("collects recent blockers", () => {
     const q = plan();
     const rec = { quest: q, progress: { work: { p1: { verdict: "not_understood", fundamentalSkillId: "sk_rational-limits" } } } };
