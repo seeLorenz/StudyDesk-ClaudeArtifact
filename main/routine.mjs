@@ -394,9 +394,10 @@ class WritingFailed extends Error {
     this.errors = errors;
   }
 }
-function context(semester, quest, knownSkillIds, feel = []) {
+function context(semester, quest, knownSkillIds, past = {}) {
   return {
-    feel,
+    feel: past.feel ?? [],
+    mistakes: past.mistakes,
     anki: semester.questSettings?.anki,
     course: semester.courses.find((c) => c.id === quest.courseId),
     skills: new Map(semester.skills.map((s) => [s.id, s])),
@@ -408,10 +409,13 @@ const skillLine = (ctx, id) => {
   const pre = s.prereqSkillIds.map((p) => ctx.skills.get(p)?.name).filter(Boolean);
   return `- ${s.name}${s.isFundamental ? " (a fundamental)" : ""}${s.difficulty === "hard" ? " (hard)" : ""}${pre.length ? `; builds on: ${pre.join(", ")}` : ""}`;
 };
-const header = (ctx) => `Course: ${ctx.course.name}. Write in ${ctx.course.teachingLanguage}, the language the course is taught in.
+const wrongSteps = (ctx, skillIds) => [...new Set(skillIds.flatMap((id) => ctx.mistakes?.[id] ?? []))];
+const header = (ctx, skillIds = []) => `Course: ${ctx.course.name}. Write in ${ctx.course.teachingLanguage}, the language the course is taught in.
 ${ctx.known.length ? `The student can already do: ${ctx.known.join(", ")}.` : "Assume the student knows only school basics unless a skill says otherwise."}${ctx.feel.length ? `
 How recent quest parts felt to the student (adjust: "too hard" means slower, smaller steps and an easier own problem; "too easy" means brisker and a harder own problem):
-${ctx.feel.map((f) => `- ${f}`).join("\n")}` : ""}`;
+${ctx.feel.map((f) => `- ${f}`).join("\n")}` : ""}${wrongSteps(ctx, skillIds).length ? `
+Where this student's own reasoning recently went wrong on these skills (from graded answers; start from it: name and correct that exact misconception, and make any problem you write test that step again):
+${wrongSteps(ctx, skillIds).map((m) => `- ${m}`).join("\n")}` : ""}`;
 function parseCards(text = "") {
   return text.split("\n").flatMap((l) => {
     const [front, ...back] = l.replace(/^\s*[-*]\s*/, "").split(" | ");
@@ -435,7 +439,7 @@ function learnTurns(quest, part, ctx) {
       role: "user",
       content: `You write one "learn" part of today's study quest: an explanation from first principles, read in about ${part.estMinutes} minutes.
 
-${header(ctx)}
+${header(ctx, part.skillIds)}
 
 Explain these skills:
 ${part.skillIds.map((id) => skillLine(ctx, id)).join("\n")}
@@ -462,7 +466,7 @@ function lessonTurns(quest, part, ctx) {
       role: "user",
       content: `You write one short lesson of today's study quest. It teaches ONE idea in a quick cycle: a brief explanation, one worked example, then the student solves a problem on their own straight away. Keep the explanation and worked example together to about ${lessonWords(quest, part)} words, where a displayed formula counts as ${QUEST_CONFIG.reading.displayFormula} words and an inline one as ${QUEST_CONFIG.reading.inlineFormula}: that's what this student reads in about ${part.readMinutes ?? QUEST_CONFIG.lesson.readMinutes} minutes. Teach exactly this idea, nothing around it.
 
-${header(ctx)}
+${header(ctx, [id])}
 
 The idea:
 ${skillLine(ctx, id)}
@@ -501,7 +505,7 @@ function practiceTurns(part, ctx) {
       role: "user",
       content: `You write practice problems for today's study quest. Each problem tests exactly one skill. Use fresh numbers; keep each problem short and unambiguous, with one clear final answer.${part.gate ? " These check fundamentals the rest of the quest depends on, so they should reveal whether the student really has the skill." : ""}
 
-${header(ctx)}
+${header(ctx, part.problems.map((p) => p.skillId))}
 
 Problems to write:
 ${slots}
@@ -527,7 +531,7 @@ ${p.prompt}
       role: "user",
       content: `The student is about to work on real homework that will be handed in at school. They write the answers themselves; you prepare the help around it.
 
-${header(ctx)}
+${header(ctx, part.problems.map((p) => p.skillId))}
 
 Tasks:
 ${tasks}
@@ -568,9 +572,9 @@ Reply again in the exact format, shorter if needed.` }
   if (!errors.length) return parseSections(second);
   throw new WritingFailed(what, errors);
 }
-function claudeWriter(semester, quest, knownSkillIds, ask, signal, feel = []) {
+function claudeWriter(semester, quest, knownSkillIds, ask, signal, past = {}) {
   applyQuestSettings(semester.questSettings);
-  const base = context(semester, quest, knownSkillIds, feel);
+  const base = context(semester, quest, knownSkillIds, past);
   const of = (part) => {
     const c = part.courseId && semester.courses.find((x) => x.id === part.courseId);
     return c ? { ...base, course: c } : base;
@@ -1672,6 +1676,27 @@ function recentBlockers(records, today) {
     if (r.quest.date < since) continue;
     for (const w of Object.values(r.progress.work)) {
       if (w.verdict && w.verdict !== "solved" && w.fundamentalSkillId && !out.includes(w.fundamentalSkillId)) out.push(w.fundamentalSkillId);
+    }
+  }
+  return out;
+}
+function recentMistakes(records, skillName, today) {
+  const since = addDays(today, -14);
+  const out = {};
+  for (const r of [...records].sort((a, b) => a.quest.date === b.quest.date ? a.quest.createdAt - b.quest.createdAt : a.quest.date < b.quest.date ? -1 : 1)) {
+    if (r.quest.date < since) continue;
+    for (const part of r.quest.parts) {
+      if (part.kind === "learn" || part.check) continue;
+      for (const p of part.problems) {
+        const w = r.progress.work[p.id];
+        if (w?.verdict === "solved") delete out[p.skillId];
+        const wrong = w?.verdict === "not_understood" || w?.verdict === "slip" && w.slipAnswer === "disputed";
+        const step2 = w?.firstWrongStep?.trim();
+        if (!wrong || !step2 || !(w.answerText?.trim() || w.files?.length)) continue;
+        const cause = w.fundamentalSkillId && w.fundamentalSkillId !== p.skillId ? skillName(w.fundamentalSkillId) : void 0;
+        const line = `${skillName(p.skillId) ?? "a problem"} (${part.kind === "assignment" ? "homework" : part.kind}, ${r.quest.date}): went wrong at "${step2.length > 300 ? `${step2.slice(0, 300)}…` : step2}"${cause ? `; the grader traced it to: ${cause}` : ""}`;
+        for (const id of /* @__PURE__ */ new Set([p.skillId, w.fundamentalSkillId ?? p.skillId])) out[id] = [line, ...(out[id] ?? []).filter((l) => l !== line)].slice(0, 2);
+      }
     }
   }
   return out;
@@ -3481,12 +3506,13 @@ async function writeTomorrow(semester, calendar, records, mastery, tomorrow, now
   }
   const { states } = replay(mastery.skills, mastery.attempts, mastery.reviews);
   const knownIds = [...states.values()].filter((s) => s.stage === "mastered" || s.stage === "retained").map((s) => s.skillId);
-  recentFeel(records, (id) => semester.skills.find((s) => s.id === id)?.name, tomorrow);
+  const skillName = (id) => semester.skills.find((s) => s.id === id)?.name;
+  const past = { feel: recentFeel(records, skillName, tomorrow), mistakes: recentMistakes(records, skillName, tomorrow) };
   addAnki(res.quest, records, semester);
   const carried = carriedOver(records, res.quest);
   if (carried.length) res.quest.notes.unshift(`Carried over from ${weekdayName(carried[0].from)}, when the quest wasn't finished: ${carried.map((c) => c.label).join(", ")}.`);
   const names = questCourseNames(semester, res.quest) || "quest";
-  const writer = claudeWriter(semester, res.quest, knownIds, d.ask(`Writing tomorrow's quest (${names}, ${weekdayName(tomorrow)})`));
+  const writer = claudeWriter(semester, res.quest, knownIds, d.ask(`Writing tomorrow's quest (${names}, ${weekdayName(tomorrow)})`), void 0, past);
   try {
     const quest = await writeQuest(res.quest, writer, void 0, { concurrency: res.quest.parts.length });
     out.record = { quest, progress: emptyProgress(quest.id) };
