@@ -1,8 +1,0 @@
-{
-  "version": "branch-claude-nightly-2026-12-19-quest-learns-mistakes",
-  "branch": "claude/nightly-2026-12-19-quest-learns-mistakes",
-  "notes": "Quest writer learns from the student's recent wrong steps; nightly quests also get the felt ratings",
-  "dataVersion": 1,
-  "builtAt": "2026-12-18T23:50:54.128Z",
-  "commit": "877638a716c955e3c991a027a541804dec61386b"
-}
