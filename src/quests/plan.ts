@@ -72,11 +72,11 @@ const needsTeaching = (st: SkillState | undefined) => !st || st.stage === "new" 
 
 const openTasks = (a: Assignment, done: Set<string>) => a.tasks.filter((t) => !done.has(t.id));
 
-/** Open homework due from now to the lookahead (or `days`), most urgent first. One without tasks (sheet not in StudyDesk yet) stays open until it's due. */
+/** Open homework due after now (one due this very minute is past) up to the lookahead (or `days`), most urgent first. One without tasks (sheet not in StudyDesk yet) stays open until it's due. */
 export function upcomingAssignments(semester: Semester, today: Day, nowLocal: string, done: Set<string>, courseId?: string, days = QUEST_CONFIG.assignmentLookaheadDays): Assignment[] {
   const until = addDays(today, days);
   return semester.assignments
-    .filter((a) => (!courseId || a.courseId === courseId) && a.dueAt >= nowLocal && a.dueAt.slice(0, 10) <= until)
+    .filter((a) => (!courseId || a.courseId === courseId) && a.dueAt > nowLocal && a.dueAt.slice(0, 10) <= until)
     .filter((a) => !a.tasks.length || openTasks(a, done).length > 0)
     .sort((a, b) => (a.dueAt < b.dueAt ? -1 : 1));
 }
@@ -187,7 +187,7 @@ export function planQuest(input: PlanInput): PlanResult {
   if (first.kind === "quest") return { kind: "quest", quest: mix(input, first.quest) };
   const { semester, today, nowLocal } = input;
   const next = (id: string) =>
-    [...semester.keyDates.filter((k) => k.courseId === id && k.date >= today).map((k) => k.date), ...semester.assignments.filter((a) => a.courseId === id && a.dueAt >= nowLocal).map((a) => a.dueAt.slice(0, 10))].sort()[0] ?? "~";
+    [...semester.keyDates.filter((k) => k.courseId === id && k.date >= today).map((k) => k.date), ...semester.assignments.filter((a) => a.courseId === id && a.dueAt > nowLocal).map((a) => a.dueAt.slice(0, 10))].sort()[0] ?? "~";
   const rest = semester.courses.filter((c) => c.id !== first.courseId).sort((a, b) => next(a.id).localeCompare(next(b.id)));
   for (const c of rest) {
     const r = planCourse({ ...input, courseId: c.id });

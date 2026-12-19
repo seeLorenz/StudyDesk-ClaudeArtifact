@@ -206,6 +206,19 @@ describe("mixed days", () => {
     expect(prompts[0]).toContain("Course: Linear algebra. Write in German");
   });
 
+  // Nightly 2026-12-20: tomorrow's quest is planned from 00:00, so a sheet due at 00:00 is already past.
+  it("a sheet due at the very minute the plan starts is past, not urgent", () => {
+    const WED = addDays(TUE, 1);
+    const sheet4 = sem.assignments[0];
+    const s = { ...sem, assignments: [{ ...sheet4, dueAt: `${WED}T00:00` }, ...sem.assignments.slice(1)] };
+    const night = { ...base, semester: s, today: WED, nowLocal: `${WED}T00:00` };
+    expect(urgentHomework(night).has(sheet4.id)).toBe(false);
+    const q = plan(night);
+    expect(q.parts.some((p) => p.kind === "assignment" && p.assignmentId === sheet4.id)).toBe(false);
+    // One minute later it's still open on the day before.
+    expect(urgentHomework({ ...night, semester: { ...s, assignments: [{ ...sheet4, dueAt: `${WED}T00:01` }] } }).has(sheet4.id)).toBe(true);
+  });
+
   it("a course the student picked keeps the whole day", () => {
     expect(linParts(plan({ semester: withLin(3), budgetOverride: 150, courseId: "calc" }))).toHaveLength(0);
   });
