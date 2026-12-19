@@ -429,7 +429,7 @@ function sizedBy(semester: Semester, calendar: CalendarAhead | null, busy: numbe
 /** Why there's no quest: deadlines whose sheet StudyDesk doesn't have block planning, so the student is asked for them. Pure, tested. */
 export function noQuestLine(semester: Semester, tomorrow: Day): string {
   const until = addDays(tomorrow, QUEST_CONFIG.assignmentLookaheadDays);
-  const missing = semester.assignments.filter((a) => !a.tasks.length && a.dueAt.slice(0, 10) >= tomorrow && a.dueAt.slice(0, 10) <= until).sort((a, b) => (a.dueAt < b.dueAt ? -1 : 1));
+  const missing = semester.assignments.filter((a) => !a.tasks.length && a.dueAt > `${tomorrow}T00:00` && a.dueAt.slice(0, 10) <= until).sort((a, b) => (a.dueAt < b.dueAt ? -1 : 1));
   if (!missing.length) return "Nothing to do tomorrow, so there's no quest.";
   const name = (id: string) => semester.courses.find((c) => c.id === id)?.name ?? "";
   const list = missing.map((a) => `${name(a.courseId)}: ${a.title}, due ${formatDue(a.dueAt, addDays(tomorrow, -1))}`);

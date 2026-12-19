@@ -317,6 +317,8 @@ The exam moved by two days.`;
     const line = noQuestLine({ ...sem, assignments: [{ id: "k", courseId: c.id, title: "Sheet 7", dueAt: `${TUE}T11:00`, tasks: [] }] }, TUE);
     expect(line).toContain(`${c.name}: Sheet 7, due tomorrow 11:00`);
     expect(line).toContain("I don't have that sheet yet");
+    // Due at 00:00 tomorrow = tonight: too late to plan tomorrow's work for it.
+    expect(noQuestLine({ ...sem, assignments: [{ id: "k", courseId: c.id, title: "Sheet 7", dueAt: `${TUE}T00:00`, tasks: [] }] }, TUE)).toBe("Nothing to do tomorrow, so there's no quest.");
   });
 
   it("applies a check through the normal change rules, and re-opens questions", () => {
