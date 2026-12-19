@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-20-midnight-deadline",
+  "branch": "claude/nightly-2026-12-20-midnight-deadline",
+  "notes": "Planner: a sheet due at 00:00 is past when tomorrow's quest is planned",
+  "dataVersion": 1,
+  "builtAt": "2026-12-19T23:49:46.551Z",
+  "commit": "da650684875879f960a41d4624e5d584acf0ba32"
+}
