@@ -50,11 +50,15 @@ export class WritingFailed extends Error {
   }
 }
 
-type Ctx = { course: Course; skills: Map<string, Skill>; known: string[]; feel: string[]; anki?: boolean };
+/** What the writer learns from the student's recent quests: how parts felt, and where their reasoning went wrong, by skill id. */
+export type Past = { feel?: string[]; mistakes?: Record<string, string[]> };
 
-function context(semester: Semester, quest: Quest, knownSkillIds: string[], feel: string[] = []): Ctx {
+type Ctx = { course: Course; skills: Map<string, Skill>; known: string[]; feel: string[]; mistakes?: Record<string, string[]>; anki?: boolean };
+
+function context(semester: Semester, quest: Quest, knownSkillIds: string[], past: Past = {}): Ctx {
   return {
-    feel,
+    feel: past.feel ?? [],
+    mistakes: past.mistakes,
     anki: semester.questSettings?.anki,
     course: semester.courses.find((c) => c.id === quest.courseId)!,
     skills: new Map(semester.skills.map((s) => [s.id, s])),
@@ -68,11 +72,18 @@ const skillLine = (ctx: Ctx, id: string) => {
   return `- ${s.name}${s.isFundamental ? " (a fundamental)" : ""}${s.difficulty === "hard" ? " (hard)" : ""}${pre.length ? `; builds on: ${pre.join(", ")}` : ""}`;
 };
 
-const header = (ctx: Ctx) =>
+/** The student's recent wrong steps on these skills, once each. */
+const wrongSteps = (ctx: Ctx, skillIds: string[]) => [...new Set(skillIds.flatMap((id) => ctx.mistakes?.[id] ?? []))];
+
+const header = (ctx: Ctx, skillIds: string[] = []) =>
   `Course: ${ctx.course.name}. Write in ${ctx.course.teachingLanguage}, the language the course is taught in.
 ${ctx.known.length ? `The student can already do: ${ctx.known.join(", ")}.` : "Assume the student knows only school basics unless a skill says otherwise."}${
     ctx.feel.length
       ? `\nHow recent quest parts felt to the student (adjust: "too hard" means slower, smaller steps and an easier own problem; "too easy" means brisker and a harder own problem):\n${ctx.feel.map((f) => `- ${f}`).join("\n")}`
+      : ""
+  }${
+    wrongSteps(ctx, skillIds).length
+      ? `\nWhere this student's own reasoning recently went wrong on these skills (from graded answers; start from it: name and correct that exact misconception, and make any problem you write test that step again):\n${wrongSteps(ctx, skillIds).map((m) => `- ${m}`).join("\n")}`
       : ""
   }`;
 
@@ -101,7 +112,7 @@ export function learnTurns(quest: Quest, part: LearnPart, ctx: Ctx): Turn[] {
       role: "user",
       content: `You write one "learn" part of today's study quest: an explanation from first principles, read in about ${part.estMinutes} minutes.
 
-${header(ctx)}
+${header(ctx, part.skillIds)}
 
 Explain these skills:
 ${part.skillIds.map((id) => skillLine(ctx, id)).join("\n")}
@@ -131,7 +142,7 @@ export function lessonTurns(quest: Quest, part: ProblemPart, ctx: Ctx): Turn[] {
       role: "user",
       content: `You write one short lesson of today's study quest. It teaches ONE idea in a quick cycle: a brief explanation, one worked example, then the student solves a problem on their own straight away. Keep the explanation and worked example together to about ${lessonWords(quest, part)} words, where a displayed formula counts as ${QUEST_CONFIG.reading.displayFormula} words and an inline one as ${QUEST_CONFIG.reading.inlineFormula}: that's what this student reads in about ${part.readMinutes ?? QUEST_CONFIG.lesson.readMinutes} minutes. Teach exactly this idea, nothing around it.
 
-${header(ctx)}
+${header(ctx, [id])}
 
 The idea:
 ${skillLine(ctx, id)}
@@ -179,7 +190,7 @@ export function practiceTurns(part: ProblemPart, ctx: Ctx): Turn[] {
       role: "user",
       content: `You write practice problems for today's study quest. Each problem tests exactly one skill. Use fresh numbers; keep each problem short and unambiguous, with one clear final answer.${part.gate ? " These check fundamentals the rest of the quest depends on, so they should reveal whether the student really has the skill." : ""}
 
-${header(ctx)}
+${header(ctx, part.problems.map((p) => p.skillId))}
 
 Problems to write:
 ${slots}
@@ -200,7 +211,7 @@ export function assignmentTurns(part: ProblemPart, ctx: Ctx): Turn[] {
       role: "user",
       content: `The student is about to work on real homework that will be handed in at school. They write the answers themselves; you prepare the help around it.
 
-${header(ctx)}
+${header(ctx, part.problems.map((p) => p.skillId))}
 
 Tasks:
 ${tasks}
@@ -249,9 +260,9 @@ export type PartWriter = {
   assignment(quest: Quest, part: ProblemPart): Promise<Array<Pick<QuestProblem, "id" | "answerKey" | "hints" | "similarSolved">>>;
 };
 
-export function claudeWriter(semester: Semester, quest: Quest, knownSkillIds: string[], ask: Ask, signal?: AbortSignal, feel: string[] = []): PartWriter {
+export function claudeWriter(semester: Semester, quest: Quest, knownSkillIds: string[], ask: Ask, signal?: AbortSignal, past: Past = {}): PartWriter {
   applyQuestSettings(semester.questSettings);
-  const base = context(semester, quest, knownSkillIds, feel);
+  const base = context(semester, quest, knownSkillIds, past);
   // On a mixed day a part from another course is written for that course (name, teaching language).
   const of = (part: { courseId?: string }): Ctx => {
     const c = part.courseId && semester.courses.find((x) => x.id === part.courseId);

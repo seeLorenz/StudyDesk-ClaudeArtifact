@@ -22,7 +22,7 @@ import type { Turn } from "../platform/claude";
 import { emptyProgress, handIn, ungraded } from "../quests/handin";
 import { addAnki, deckSizes } from "../quests/anki";
 import { readingOf } from "../quests/reading";
-import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, weekdayOf } from "../quests/plan";
+import { carriedOver, doneTasks, formatDue, planQuest, questCourseNames, recentBlockers, recentFeel, recentMistakes, weekdayOf } from "../quests/plan";
 import type { QuestRecord, Semester } from "../quests/types";
 import { claudeWriter, writeQuest } from "../quests/write";
 import { QUEST_CONFIG } from "../quests/config";
@@ -472,12 +472,13 @@ async function writeTomorrow(semester: Semester | null, calendar: CalendarAhead 
   }
   const { states } = replay(mastery.skills, mastery.attempts, mastery.reviews);
   const knownIds = [...states.values()].filter((s) => s.stage === "mastered" || s.stage === "retained").map((s) => s.skillId);
-  const feel = recentFeel(records, (id) => semester.skills.find((s) => s.id === id)?.name, tomorrow);
+  const skillName = (id: string) => semester.skills.find((s) => s.id === id)?.name;
+  const past = { feel: recentFeel(records, skillName, tomorrow), mistakes: recentMistakes(records, skillName, tomorrow) };
   addAnki(res.quest, records, semester);
   const carried = carriedOver(records, res.quest);
   if (carried.length) res.quest.notes.unshift(`Carried over from ${weekdayName(carried[0].from)}, when the quest wasn't finished: ${carried.map((c) => c.label).join(", ")}.`);
   const names = questCourseNames(semester, res.quest) || "quest";
-  const writer = claudeWriter(semester, res.quest, knownIds, d.ask(`Writing tomorrow's quest (${names}, ${weekdayName(tomorrow)})`));
+  const writer = claudeWriter(semester, res.quest, knownIds, d.ask(`Writing tomorrow's quest (${names}, ${weekdayName(tomorrow)})`), undefined, past);
   try {
     // Every part at once: each call that still needs an answer is listed in one go.
     const quest = await writeQuest(res.quest, writer, undefined, { concurrency: res.quest.parts.length });
