@@ -110,3 +110,25 @@ export function titleFrom(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > 48 ? line.slice(0, 46).trimEnd() + "…" : line || "New chat";
 }
+
+/** Asks for a chat's topic title from its first question and answer. */
+export function titleTurns(question: string, answer: string): Turn[] {
+  return [
+    {
+      role: "user",
+      content: `Name this study chat for the student's list of recent chats: the topic in 2 to 6 words, specific enough to tell it apart from other chats on the same course (e.g. "Wärmemenge: spezifische Wärme", "Ratio test for series"). Use the language the student wrote in. Reply with the title only.
+
+STUDENT:
+${question.slice(0, 2000)}
+
+STUDYDESK:
+${answer.slice(0, 2000)}`,
+    },
+  ];
+}
+
+/** Claude's title reply as one clean line; "" when it's unusable, so the first-words title stays. */
+export function cleanTitle(reply: string): string {
+  const line = reply.trim().split("\n")[0].replace(/^(#+\s*|\*+|title:\s*)/i, "").replace(/\*+$/, "").replace(/^["'„“«]+|["'“”»]+$/g, "").replace(/[.]$/, "").trim();
+  return line.length > 60 ? "" : line;
+}

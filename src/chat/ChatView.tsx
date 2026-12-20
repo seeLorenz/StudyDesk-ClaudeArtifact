@@ -7,7 +7,7 @@ import { InputBox } from "./InputBox";
 import { SelectionReply } from "./SelectionReply";
 import { askClaude, failure, type AskError } from "../platform/claude";
 import { tutorTools } from "../orchestrator/passOn";
-import { mainTurns, noteTurns, titleFrom, withImages } from "./prompts";
+import { cleanTitle, mainTurns, noteTurns, titleFrom, titleTurns, withImages } from "./prompts";
 import { attachmentImages, storedAttachment, type LabeledImage, type PendingAttachment } from "../lib/files";
 import { RECALL_IMAGES } from "../lib/keep";
 import type { Anchor } from "../lib/highlight";
@@ -74,6 +74,13 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
   const lastSent = [...chat.messages].reverse().find((m) => m.role === "user")?.id;
   const { tail, tailRef } = useSentToTop(scrollRef, lastSent);
 
+  // A title that arrives after the chat was closed (or deleted) is dropped, so it can't save the chat again.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
+
   const autoSent = useRef(false);
   useEffect(() => {
     if (autoSend && !autoSent.current && !chatRef.current.messages.length) {
@@ -122,6 +129,19 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
       update((c) => ({ ...c, updatedAt: Date.now() }));
       persist();
     }
+    if (!rules && !chatRef.current.named) void nameChat();
+  }
+
+  /** Ask chats get a topic title from their first answered question; a skipped or failed try waits for the next answer. */
+  async function nameChat() {
+    const ms = chatRef.current.messages;
+    const i = ms.findIndex((m) => m.role === "assistant" && m.text.trim() && !m.error);
+    const q = ms.slice(0, i).find((m) => m.role === "user");
+    if (!q) return;
+    const title = cleanTitle(await askClaude(titleTurns(q.text || q.attachments?.[0]?.name || "", ms[i].text), { background: true }).catch(() => ""));
+    if (!title || !alive.current) return;
+    update((c) => ({ ...c, title, named: true }));
+    persist();
   }
 
   async function runNote(noteId: string, files: PendingAttachment[]) {

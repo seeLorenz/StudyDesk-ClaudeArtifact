@@ -53,6 +53,8 @@ export const markLast = (n: Note, line: string): Note => ({ ...n, turns: n.turns
 export type Chat = {
   id: string;
   title: string;
+  /** The title names the topic (Claude, after the first answer); until then it's the first words. */
+  named?: boolean;
   createdAt: number;
   updatedAt: number;
   messages: Message[];

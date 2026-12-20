@@ -9,7 +9,7 @@ The sidebar has four places, each named after what you do there:
 | Place | What it's for | What's on it |
 | --- | --- | --- |
 | **Today** | Doing the work. The home screen. | Mistake review (after grading, starts collapsed), today's quest (its header shows only "Why today"; extra notes behind "More about this quest"), and **Coming up** under the header. Today stays loaded once opened, so switching back is instant. |
-| **Ask** | Understanding something. | Clicking Ask starts a new tutor chat; recent chats are listed under it to pick one up again. |
+| **Ask** | Understanding something. | Clicking Ask starts a new tutor chat; recent chats are listed under it to pick one up again. A chat is listed by its first words until its first answer arrives; then Claude names it by topic in a few words, in the student's language (Lorenz, 2026-12-20). |
 | **Courses** | Checking what StudyDesk knows. | The semester, a card per course, and a page per course ([courses.md](courses.md)). |
 | **Organize** | Running your desk. | The Orchestrator chat on the left, the To do list on the right. |
 

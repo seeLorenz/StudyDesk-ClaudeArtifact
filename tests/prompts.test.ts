@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mainTurns, noteTurns } from "../src/chat/prompts";
+import { cleanTitle, mainTurns, noteTurns, titleTurns } from "../src/chat/prompts";
 import type { Chat } from "../src/chat/types";
 
 const chat: Chat = {
@@ -28,5 +28,27 @@ describe("prompts", () => {
     expect(t[0].content).toContain('"""a membrane"""');
     expect(t[0].content).not.toContain("Later answer");
     expect(t.at(-1)).toEqual({ role: "user", content: "Which membrane?" });
+  });
+});
+
+describe("chat titles", () => {
+  it("keeps Claude's topic title as one clean line", () => {
+    expect(cleanTitle('"Wärmemenge: spezifische Wärme"')).toBe("Wärmemenge: spezifische Wärme");
+    expect(cleanTitle("**Ratio test for series.**\n")).toBe("Ratio test for series");
+    expect(cleanTitle("Title: Eigenvalues of 2x2 matrices\nBecause the student asked…")).toBe("Eigenvalues of 2x2 matrices");
+    expect(cleanTitle("# „Kettenregel“")).toBe("Kettenregel");
+  });
+
+  it("returns nothing for an unusable reply, so the first words stay", () => {
+    expect(cleanTitle("")).toBe("");
+    expect(cleanTitle("   \n")).toBe("");
+    expect(cleanTitle("x".repeat(61))).toBe("");
+  });
+
+  it("asks from the first question and answer, in the student's language", () => {
+    const [t] = titleTurns("löse und hilf mir zu verstehen: Q = c·m·ΔT", "Die spezifische Wärme…");
+    expect(t.content).toContain("löse und hilf mir zu verstehen");
+    expect(t.content).toContain("language the student wrote in");
+    expect(titleTurns("a".repeat(5000), "b")[0].content.length).toBeLessThan(3000);
   });
 });
