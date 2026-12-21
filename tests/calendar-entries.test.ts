@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { actionEntryPlan, applyWant, busyLines, calendarTaskSetup, calendarWant, parseTimes, pickTimes, planStep, studyEntries, type CalendarWritten } from "../src/quests/times";
+import { alreadyInCalendar, applyWant, datedEntries, entryPlan, parseInCalendar, busyLines, calendarTaskSetup, calendarWant, parseTimes, pickTimes, planStep, studyEntries, type CalendarWritten } from "../src/quests/times";
+import type { Semester } from "../src/quests/types";
 import { aheadIsStale } from "../src/platform/calendar";
 import type { QuestRecord } from "../src/quests/types";
 import { toEvents } from "../src/platform/calendar";
@@ -165,13 +166,86 @@ describe("the calendar task notice", () => {
   });
 });
 
-describe("calendar entries for To do actions", () => {
+describe("calendar entries for actions, deadlines and exams", () => {
   const act = (id: string, date: string | null, time: string | null = null) => ({ id, courseId: null, title: `Do ${id}`, date, time, note: "", addedAt: 0 });
-  it("creates each dated action ahead once, all-day without a time, and drops entries of undone actions", () => {
-    const { create, remove } = actionEntryPlan([act("a", "2026-12-01"), act("b", "2026-12-02", "23:50"), act("c", null), act("d", "2026-11-01"), act("e", "2026-12-03")], { e: "ev-e", gone: "ev-x" }, "2026-12-01", "Europe/Vienna", null);
-    expect(create.map((c) => c.id)).toEqual(["a", "b"]);
-    expect(create[0].entry).toMatchObject({ day: "2026-12-01", allDay: true, title: "Do a", description: "[StudyDesk]" });
-    expect(create[1].entry).toMatchObject({ start: "23:50", end: "23:59", allDay: false });
-    expect(remove).toEqual(["gone"]);
+  const semester = {
+    courses: [{ id: "ana", name: "Analysis 1", short: "Ana" }],
+    assignments: [
+      { id: "s4", courseId: "ana", title: "Sheet 4", dueAt: "2026-12-22T00:00", tasks: [] },
+      { id: "s5", courseId: "ana", title: "Sheet 5", dueAt: "2026-12-23T00:05", tasks: [] },
+      { id: "s3", courseId: "ana", title: "Sheet 3", dueAt: "2026-12-21T09:00", tasks: [] },
+    ],
+    keyDates: [
+      { courseId: "ana", date: "2027-01-28", kind: "exam", title: "Analysis 1 VO", skillIds: [] },
+      { courseId: "ana", date: "2027-01-28", kind: "exam", title: "Analysis 1 VO", skillIds: [] },
+    ],
+  } as unknown as Semester;
+  const items = datedEntries({ semester, actions: [act("a", "2026-12-21"), act("b", "2026-12-22", "23:50"), act("c", null), act("d", "2026-11-01")], now: "2026-12-21T10:00", timeZone: "Europe/Vienna", url: null });
+  const by = (title: string) => items.find((i) => i.entry.title.includes(title))!;
+
+  it("builds one entry per dated thing, with a reminder the day before", () => {
+    expect(items.map((i) => i.entry.title)).toEqual(["Do a", "Do b", "Do d", "Due · Sheet 4 · Ana", "Due · Sheet 5 · Ana", "Due · Sheet 3 · Ana", "Exam · Analysis 1 VO"]);
+    expect(by("Do a").entry).toMatchObject({ day: "2026-12-21", allDay: true, reminders: [900], description: "[StudyDesk]" });
+    expect(by("Do b").entry).toMatchObject({ start: "23:50", end: "23:59", allDay: false, reminders: [1440, 10] });
+    expect(by("Exam").entry).toMatchObject({ day: "2027-01-28", allDay: true, reminders: [900] });
+  });
+
+  it("puts a 00:00 deadline at the end of the day before, and checks the calendar around the real date", () => {
+    expect(by("Sheet 4").entry).toMatchObject({ day: "2026-12-21", start: "23:45", end: "23:59" });
+    expect(by("Sheet 4").day).toBe("2026-12-22");
+    expect(by("Sheet 5").entry).toMatchObject({ day: "2026-12-23", start: "00:00", end: "00:05" });
+  });
+
+  it("counts a deadline as ahead only until its minute, an exam or action through its day", () => {
+    expect(items.filter((i) => i.ahead).map((i) => i.entry.title)).toEqual(["Do a", "Do b", "Due · Sheet 4 · Ana", "Due · Sheet 5 · Ana", "Exam · Analysis 1 VO"]);
+  });
+
+  it("checks new things ahead, deletes entries of things gone that are still ahead, and only forgets past ones", () => {
+    const hw = by("Sheet 4").key;
+    const written = { [hw]: "", a: "ev-a", gone: "ev-x", "hw_2026-12-30_moved": "ev-m", "exam_2026-12-01_done": "ev-p" };
+    const { check, remove, forget } = entryPlan(items, written, "2026-12-21");
+    expect(check.map((i) => i.entry.title)).toEqual(["Do b", "Due · Sheet 5 · Ana", "Exam · Analysis 1 VO"]);
+    expect(remove).toEqual(["gone", "hw_2026-12-30_moved"]);
+    expect(forget).toEqual(["exam_2026-12-01_done"]);
+  });
+
+  it("keeps the key of a deadline stable and changes it when the date moves", () => {
+    const moved = datedEntries({ semester: { ...semester, assignments: [{ ...semester.assignments[0], dueAt: "2026-12-29T00:00" }], keyDates: [] }, actions: [], now: "2026-12-21T10:00", timeZone: "Europe/Vienna", url: null });
+    expect(moved[0].key).not.toBe(by("Sheet 4").key);
+    expect(datedEntries({ semester, actions: [], now: "2026-12-21T11:00", timeZone: "UTC", url: "u" })[0].key).toBe(by("Sheet 4").key);
+  });
+
+  const ev = (date: string, title: string) => ({ title, date, weekday: 0, start: "11:00", end: "11:15", recurring: false, location: "", description: "" });
+
+  it("reads Claude's answer strictly", () => {
+    const two = items.slice(0, 2);
+    expect(parseInCalendar("IN CALENDAR: 2", two)).toEqual(new Set([two[1].key]));
+    expect(parseInCalendar("Looked at 2026-12-21.\nIN CALENDAR: none", two)).toEqual(new Set());
+    expect(parseInCalendar("IN CALENDAR: 1, 7", two)).toEqual(new Set([two[0].key]));
+    expect(parseInCalendar("Item 2 is there.", two)).toBeNull();
+    expect(parseInCalendar("IN CALENDAR: ", two)).toBeNull();
+  });
+
+  it("asks Claude only about things with calendar events around them", async () => {
+    const [s4, s5, exam] = [by("Sheet 4"), by("Sheet 5"), by("Exam")];
+    const asked: string[] = [];
+    const events = [ev("2026-12-21", "Ana UE Kreuzerl bis 24:00"), ev("2027-01-27", "Ski trip")];
+    const r = await alreadyInCalendar(async (t) => (asked.push(t[0].content), "IN CALENDAR: 1"), [s4, s5, exam], events);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("Kreuzerl");
+    expect(asked[0]).not.toContain("Sheet 5");
+    expect([...r.inCalendar]).toEqual([s4.key]);
+    expect(r.open.map((i) => i.key)).toEqual([s5.key, exam.key]);
+  });
+
+  it("writes only the certain ones when Claude fails, and makes no call when nothing is near", async () => {
+    const [s4, s5] = [by("Sheet 4"), by("Sheet 5")];
+    const fail = await alreadyInCalendar(() => Promise.reject({ code: "skipped" }), [s4, s5], [ev("2026-12-21", "Something")]);
+    expect(fail.inCalendar.size).toBe(0);
+    expect(fail.open).toEqual([s5]);
+    let calls = 0;
+    const none = await alreadyInCalendar(async () => (calls++, ""), [s5], []);
+    expect(calls).toBe(0);
+    expect(none.open).toEqual([s5]);
   });
 });

@@ -304,7 +304,18 @@ export async function readCalendarAhead(today: Day, now = Date.now()): Promise<C
 export const ENTRY_MARK = "[StudyDesk]";
 
 /** One study entry, in local wall time of `timeZone`. */
-export type StudyEntry = { day: Day; start: string; end: string; title: string; description: string; location?: string; timeZone: string; allDay?: boolean };
+export type StudyEntry = {
+  day: Day;
+  start: string;
+  end: string;
+  title: string;
+  description: string;
+  location?: string;
+  timeZone: string;
+  allDay?: boolean;
+  /** Popup reminders, minutes before the start (an all-day entry starts at 00:00). Default: 10. */
+  reminders?: number[];
+};
 
 /** Creates one entry on the primary calendar; returns its id. Rejects with the connector's error. */
 export async function createEntry(e: StudyEntry): Promise<string> {
@@ -318,7 +329,7 @@ export async function createEntry(e: StudyEntry): Promise<string> {
     endTime: e.allDay ? wall(addDays(e.day, 1)) : wall(e.day, `${e.end}:00`),
     timeZone: e.timeZone,
     ...(e.allDay && { allDay: true, availability: "AVAILABILITY_FREE" }),
-    overrideReminders: [{ method: "popup", minutes: 10 }],
+    overrideReminders: (e.reminders ?? [10]).map((minutes) => ({ method: "popup", minutes })),
     notificationLevel: "NONE",
   });
   const p = (res.payload ?? {}) as { id?: string; event?: { id?: string } };

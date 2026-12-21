@@ -9,13 +9,15 @@
 // student's own "StudyDesk calendar" task. A changed plan replaces the old
 // entries; a quest finished early drops its entries still ahead.
 
-import { ENTRY_MARK, type StudyEntry } from "../platform/calendar";
+import { ENTRY_MARK, eventLines, type CalendarEvent, type StudyEntry } from "../platform/calendar";
+import { addDays } from "../mastery/days";
 import type { Turn } from "../platform/claude";
 import type { Day } from "../mastery/types";
 import type { StudentAction } from "../onboarding/types";
 import { partMinutes } from "./config";
 import { allHandedIn } from "./handin";
-import type { Quest, QuestRecord, TimetableEntry } from "./types";
+import { hash } from "../lib/hash";
+import type { Quest, QuestRecord, Semester, TimetableEntry } from "./types";
 import type { Ask } from "./write";
 
 /** Window event when today's quest was written or a part handed in; from the Orchestrator (parts dismissed) it carries the saved record. */
@@ -194,22 +196,110 @@ ${inner}
 When it's created, fire it once to test it and tell me whether it worked.`;
 }
 
+/** Something dated the student must not miss: a To do action, a homework deadline or an exam, with its wanted calendar entry. */
+export type DatedEntry = {
+  /** Stable per thing and date (a moved date is a new key). Action keys are the action's id, as before. */
+  key: string;
+  /** The real date: the deadline's or exam's day, which the "already in the calendar?" check looks at (and the day before). */
+  day: Day;
+  ahead: boolean;
+  /** How Claude sees it in that check. */
+  what: string;
+  entry: StudyEntry;
+};
+
+const hhmm = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+/** All-day entries remind at 09:00 the day before; timed ones the same time the day before, and 10 minutes before. */
+const DAY_BEFORE_ALL_DAY = [15 * 60];
+const DAY_BEFORE_TIMED = [24 * 60, 10];
+
 /**
- * Calendar entries for the student's dated To do actions (add_action), written by the page:
- * ones still ahead without an entry are created (all-day unless the action has a time), and
- * entries whose action is gone (its change was undone) are deleted. Pure, tested.
+ * Pure: every dated thing, past ones too (so their keys aren't taken for removed things).
+ * `now` is local "YYYY-MM-DDTHH:MM". A deadline gets a 15-minute entry ending at the deadline;
+ * one at 00:00 sits at the end of the day before (23:45-23:59), where the student works on it.
  */
-export function actionEntryPlan(actions: StudentAction[], written: Record<string, string>, today: Day, timeZone: string, url: string | null) {
-  const ids = new Set(actions.map((a) => a.id));
-  const plus15 = (t: string) => {
-    const m = Math.min(23 * 60 + 59, Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + 15);
-    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+export function datedEntries(o: { semester: Semester | null; actions: StudentAction[]; now: string; timeZone: string; url: string | null }): DatedEntry[] {
+  const today = o.now.slice(0, 10);
+  const desc = (line: string) => `${ENTRY_MARK} ${line}${o.url ? `\nOpen StudyDesk: ${o.url}` : ""}`.trim();
+  const course = (id: string | null) => o.semester?.courses.find((c) => c.id === id);
+  const named = (title: string, id: string | null) => {
+    const c = course(id);
+    return !c || [c.name, c.short].some((n) => n && title.toLowerCase().includes(n.toLowerCase())) ? title : `${title} · ${c.short || c.name}`;
   };
-  const create = actions
-    .filter((a) => a.date && a.date >= today && !written[a.id])
-    .map((a) => ({
-      id: a.id,
-      entry: { day: a.date!, start: a.time ?? "00:00", end: a.time ? plus15(a.time) : "00:00", allDay: !a.time, title: a.title, description: `${ENTRY_MARK} ${a.note}${url ? `\nOpen StudyDesk: ${url}` : ""}`.trim(), timeZone } satisfies StudyEntry,
-    }));
-  return { create, remove: Object.keys(written).filter((id) => !ids.has(id)) };
+  const out: DatedEntry[] = [];
+  for (const a of o.actions) {
+    if (!a.date) continue;
+    const entry: StudyEntry = { day: a.date, start: a.time ?? "00:00", end: a.time ? hhmm(Math.min(hm(a.time) + 15, 23 * 60 + 59)) : "00:00", allDay: !a.time, title: a.title, description: desc(a.note), timeZone: o.timeZone, reminders: a.time ? DAY_BEFORE_TIMED : DAY_BEFORE_ALL_DAY };
+    out.push({ key: a.id, day: a.date, ahead: a.date >= today, what: `To do: ${a.title}${a.time ? ` at ${a.time}` : ""}`, entry });
+  }
+  for (const a of o.semester?.assignments ?? []) {
+    const day = a.dueAt.slice(0, 10);
+    const due = hm(a.dueAt.slice(11, 16) || "23:59");
+    const [eDay, s, e] = due === 0 ? [addDays(day, -1), 23 * 60 + 45, 23 * 60 + 59] : [day, Math.max(0, due - 15), due];
+    const title = `Due · ${named(a.title, a.courseId)}`;
+    const entry: StudyEntry = { day: eDay, start: hhmm(s), end: hhmm(e), title, description: desc(`Hand-in deadline ${a.dueAt.replace("T", " ")}.`), timeZone: o.timeZone, reminders: DAY_BEFORE_TIMED };
+    out.push({ key: `hw_${day}_${hash(`${a.courseId}|${a.dueAt}|${a.title}`)}`, day, ahead: a.dueAt > o.now, what: `Homework deadline: ${named(a.title, a.courseId)}, due ${a.dueAt.replace("T", " ")}`, entry });
+  }
+  for (const k of o.semester?.keyDates ?? []) {
+    const title = `${k.kind === "exam" ? "Exam" : "Quiz"} · ${named(k.title, k.courseId)}`;
+    const entry: StudyEntry = { day: k.date, start: "00:00", end: "00:00", allDay: true, title, description: desc(""), timeZone: o.timeZone, reminders: DAY_BEFORE_ALL_DAY };
+    out.push({ key: `exam_${k.date}_${hash(`${k.courseId}|${k.kind}|${k.title}`)}`, day: k.date, ahead: k.date >= today, what: `${k.kind === "exam" ? "Exam" : "Quiz"}: ${named(k.title, k.courseId)}`, entry });
+  }
+  // The same thing twice (an exam saved twice) gets one entry.
+  return out.filter((i, n) => out.findIndex((j) => j.key === i.key) === n);
+}
+
+/**
+ * Pure: what to do with the calendar. `check`: things ahead without an entry yet (Claude first
+ * checks the calendar doesn't hold them already). `remove`: entries whose thing is gone (an undone
+ * action, a moved or dropped deadline or exam still ahead); their event is deleted. `forget`: keys of
+ * past things that are gone from the data; only the record goes, the entry stays as history.
+ * `written` maps key to event id; "" marks a thing the student's calendar already had.
+ */
+export function entryPlan(items: DatedEntry[], written: Record<string, string>, today: Day) {
+  const keys = new Set(items.map((i) => i.key));
+  const gone = Object.keys(written).filter((k) => !keys.has(k));
+  const past = (k: string) => {
+    const m = /^(?:hw|exam)_(\d{4}-\d{2}-\d{2})_/.exec(k);
+    return !!m && m[1] < today;
+  };
+  return { check: items.filter((i) => i.ahead && !(i.key in written)), remove: gone.filter((k) => !past(k)), forget: gone.filter(past) };
+}
+
+/** Calendar events on the thing's day and the day before, as dated lines. */
+const around = (events: CalendarEvent[], day: Day) => eventLines(events.filter((e) => e.date === day || e.date === addDays(day, -1)));
+
+export function inCalendarTurns(items: DatedEntry[], events: CalendarEvent[]): Turn[] {
+  const list = items.map((i, n) => `${n + 1}. ${i.what} (${i.day})\n   The student's calendar that day and the day before:\n   ${around(events, i.day).join("\n   ")}`).join("\n");
+  return [
+    {
+      role: "user",
+      content: `StudyDesk puts these dated things into the student's Google Calendar, each with a reminder the day before, but only the ones the calendar doesn't already hold. For each one, look at the student's own entries around it and decide whether one of them is the same thing (the same deadline, exam or task, in any wording or language, even at a slightly different time). A lecture or exercise class of the same course is not the same thing.
+
+${list}
+
+Reply with one line: "IN CALENDAR: " and the numbers already in the calendar, comma-separated, or "IN CALENDAR: none".`,
+    },
+  ];
+}
+
+/** Pure: the reply's numbers as keys; null when the reply has no usable line (nothing is written then). */
+export function parseInCalendar(reply: string, items: DatedEntry[]): Set<string> | null {
+  const m = /IN CALENDAR:\s*(.*)/i.exec(reply);
+  if (!m) return null;
+  const nums = [...m[1].matchAll(/\d+/g)].map((x) => Number(x[0]) - 1);
+  if (!nums.length && !/none/i.test(m[1])) return null;
+  return new Set(nums.filter((n) => n >= 0 && n < items.length).map((n) => items[n].key));
+}
+
+/**
+ * Which of `items` the calendar already holds (`inCalendar`) and which to write (`open`). A thing with
+ * no calendar event on its day or the day before can't be there, so Claude is only asked about the
+ * rest. When Claude's answer is unusable (or the call failed or was skipped), those wait for the next sync.
+ */
+export async function alreadyInCalendar(ask: Ask, items: DatedEntry[], events: CalendarEvent[]): Promise<{ inCalendar: Set<string>; open: DatedEntry[] }> {
+  const unsure = items.filter((i) => around(events, i.day).length);
+  const open = items.filter((i) => !unsure.includes(i));
+  const found = unsure.length ? parseInCalendar(await ask(inCalendarTurns(unsure, events), { tier: "default" }).catch(() => ""), unsure) : null;
+  return { inCalendar: found ?? new Set(), open: found ? [...open, ...unsure.filter((i) => !found.has(i.key))] : open };
 }
