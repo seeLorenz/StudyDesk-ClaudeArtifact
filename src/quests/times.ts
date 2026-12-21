@@ -266,17 +266,22 @@ export function entryPlan(items: DatedEntry[], written: Record<string, string>, 
   return { check: items.filter((i) => i.ahead && !(i.key in written)), remove: gone.filter((k) => !past(k)), forget: gone.filter(past) };
 }
 
-/** Calendar events on the thing's day and the day before, as dated lines. */
-const around = (events: CalendarEvent[], day: Day) => eventLines(events.filter((e) => e.date === day || e.date === addDays(day, -1)));
+/** Is the event on the thing's day or the day before? */
+const near = (e: CalendarEvent, i: DatedEntry) => e.date === i.day || e.date === addDays(i.day, -1);
 
 export function inCalendarTurns(items: DatedEntry[], events: CalendarEvent[]): Turn[] {
-  const list = items.map((i, n) => `${n + 1}. ${i.what} (${i.day})\n   The student's calendar that day and the day before:\n   ${around(events, i.day).join("\n   ")}`).join("\n");
+  const list = items.map((i, n) => `${n + 1}. ${i.what} (${i.day})`).join("\n");
+  // One list for all things: repeated per thing, a full semester's descriptions go over the call's 256 KB.
+  const calendar = eventLines(events.filter((e) => items.some((i) => near(e, i)))).join("\n");
   return [
     {
       role: "user",
-      content: `StudyDesk puts these dated things into the student's Google Calendar, each with a reminder the day before, but only the ones the calendar doesn't already hold. For each one, look at the student's own entries around it and decide whether one of them is the same thing (the same deadline, exam or task, in any wording or language, even at a slightly different time). A lecture or exercise class of the same course is not the same thing.
+      content: `StudyDesk puts these dated things into the student's Google Calendar, each with a reminder the day before, but only the ones the calendar doesn't already hold. For each one, look at the student's own entries on its day and the day before, and decide whether one of them is the same thing (the same deadline, exam or task, in any wording or language, even at a slightly different time). A lecture or exercise class of the same course is not the same thing.
 
 ${list}
+
+The student's calendar on those days:
+${calendar}
 
 Reply with one line: "IN CALENDAR: " and the numbers already in the calendar, comma-separated, or "IN CALENDAR: none".`,
     },
@@ -285,11 +290,9 @@ Reply with one line: "IN CALENDAR: " and the numbers already in the calendar, co
 
 /** Pure: the reply's numbers as keys; null when the reply has no usable line (nothing is written then). */
 export function parseInCalendar(reply: string, items: DatedEntry[]): Set<string> | null {
-  const m = /IN CALENDAR:\s*(.*)/i.exec(reply);
-  if (!m) return null;
-  const nums = [...m[1].matchAll(/\d+/g)].map((x) => Number(x[0]) - 1);
-  if (!nums.length && !/none/i.test(m[1])) return null;
-  return new Set(nums.filter((n) => n >= 0 && n < items.length).map((n) => items[n].key));
+  // Only the leading list counts: in "3 (Kreuzerl bis 11:00)" the 11 is no answer.
+  const m = /IN CALENDAR:[\s*]*(none|\d+(?:\s*,\s*\d+)*)/i.exec(reply);
+  return m && new Set(m[1].split(",").flatMap((n) => items[Number(n) - 1]?.key ?? []));
 }
 
 /**
@@ -298,7 +301,7 @@ export function parseInCalendar(reply: string, items: DatedEntry[]): Set<string>
  * rest. When Claude's answer is unusable (or the call failed or was skipped), those wait for the next sync.
  */
 export async function alreadyInCalendar(ask: Ask, items: DatedEntry[], events: CalendarEvent[]): Promise<{ inCalendar: Set<string>; open: DatedEntry[] }> {
-  const unsure = items.filter((i) => around(events, i.day).length);
+  const unsure = items.filter((i) => events.some((e) => near(e, i)));
   const open = items.filter((i) => !unsure.includes(i));
   const found = unsure.length ? parseInCalendar(await ask(inCalendarTurns(unsure, events), { tier: "default" }).catch(() => ""), unsure) : null;
   return { inCalendar: found ?? new Set(), open: found ? [...open, ...unsure.filter((i) => !found.has(i.key))] : open };

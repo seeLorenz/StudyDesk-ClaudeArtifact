@@ -220,7 +220,11 @@ export function App() {
       syncing = true;
       try {
         const qs = await openQuestStore();
-        if (qs.mode === "cloud") await Promise.all([syncStudyEntries(qs, toDay()), syncActionEntries(qs, toDay())]);
+        if (qs.mode !== "cloud") return;
+        // One after the other: side by side, one's Claude call makes the other's fail as "skipped", and that
+        // failure would clear `syncing` while entries are still being created, so the next sync writes them twice.
+        await syncStudyEntries(qs, toDay()).catch(() => {});
+        await syncActionEntries(qs, toDay());
       } catch {
         /* not allowed or not reachable right now: tried again later */
       } finally {

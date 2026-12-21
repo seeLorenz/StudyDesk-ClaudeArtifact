@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { alreadyInCalendar, applyWant, datedEntries, entryPlan, parseInCalendar, busyLines, calendarTaskSetup, calendarWant, parseTimes, pickTimes, planStep, studyEntries, type CalendarWritten } from "../src/quests/times";
+import { alreadyInCalendar, applyWant, datedEntries, entryPlan, inCalendarTurns, parseInCalendar, busyLines, calendarTaskSetup, calendarWant, parseTimes, pickTimes, planStep, studyEntries, type CalendarWritten } from "../src/quests/times";
 import type { Semester } from "../src/quests/types";
+import { addDays } from "../src/mastery/days";
 import { aheadIsStale } from "../src/platform/calendar";
 import type { QuestRecord } from "../src/quests/types";
 import { toEvents } from "../src/platform/calendar";
@@ -222,6 +223,8 @@ describe("calendar entries for actions, deadlines and exams", () => {
     expect(parseInCalendar("IN CALENDAR: 2", two)).toEqual(new Set([two[1].key]));
     expect(parseInCalendar("Looked at 2026-12-21.\nIN CALENDAR: none", two)).toEqual(new Set());
     expect(parseInCalendar("IN CALENDAR: 1, 7", two)).toEqual(new Set([two[0].key]));
+    expect(parseInCalendar("**IN CALENDAR:** 1, 2", two)).toEqual(new Set([two[0].key, two[1].key]));
+    expect(parseInCalendar("IN CALENDAR: 1 (Kreuzerl bis 2:00)", two)).toEqual(new Set([two[0].key]));
     expect(parseInCalendar("Item 2 is there.", two)).toBeNull();
     expect(parseInCalendar("IN CALENDAR: ", two)).toBeNull();
   });
@@ -236,6 +239,16 @@ describe("calendar entries for actions, deadlines and exams", () => {
     expect(asked[0]).not.toContain("Sheet 5");
     expect([...r.inCalendar]).toEqual([s4.key]);
     expect(r.open.map((i) => i.key)).toEqual([s5.key, exam.key]);
+  });
+
+  it("keeps the question for a full semester under the call's 256 KB", () => {
+    const day = (n: number) => addDays("2026-10-05", n);
+    const assignments = Array.from({ length: 70 }, (_, n) => ({ id: `s${n}`, courseId: "ana", title: `Sheet ${n}`, dueAt: `${day(Math.floor(n / 5) * 7 + (n % 5))}T11:00`, tasks: [] }));
+    const things = datedEntries({ semester: { ...semester, assignments, keyDates: [] }, actions: [], now: `${day(0)}T08:00`, timeZone: "Europe/Vienna", url: null });
+    const events = Array.from({ length: 98 * 6 }, (_, n) => ({ ...ev(day(Math.floor(n / 6)), `Lecture ${Math.floor(n / 6) % 7}-${n % 6}`), description: "x".repeat(600) }));
+    const text = inCalendarTurns(things, events)[0].content;
+    expect(new TextEncoder().encode(text).length).toBeLessThan(100_000);
+    expect(text).toContain("70. Homework deadline: Sheet 69");
   });
 
   it("writes only the certain ones when Claude fails, and makes no call when nothing is near", async () => {
