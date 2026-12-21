@@ -3,13 +3,14 @@
 // times in the calendar". Plumbing; the decisions are in src/quests/times.ts.
 
 import { createEntry, dayLines, deleteEntries, readCalendar } from "./calendar";
+import { addDays, nowLocal } from "../mastery/days";
 import { askClaude } from "./claude";
 import { openOnboardingStore } from "./onboardingStore";
 import { openOrchestratorStore } from "./orchestratorStore";
 import type { QuestStore } from "./questStore";
 import { studentTimeZone } from "./schedule";
 import { questCourseNames } from "../quests/plan";
-import { actionEntryPlan, applyWant, busyLines, calendarWant, pickTimes, planStep, studyEntries } from "../quests/times";
+import { alreadyInCalendar, applyWant, datedEntries, entryPlan, busyLines, calendarWant, pickTimes, planStep, studyEntries } from "../quests/times";
 import type { Day } from "../mastery/types";
 
 const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -40,18 +41,32 @@ export async function syncStudyEntries(qs: QuestStore, today: Day): Promise<void
   if (next) await qs.saveWritten(next);
 }
 
-/** Puts the student's dated To do actions into the calendar once each; removes entries of actions that were undone. */
+/** Longest stretch ahead checked against the calendar in one go; things further out wait until they're this close. */
+const CHECK_DAYS = 120;
+
+/**
+ * Puts dated To do actions, homework deadlines and exams into the calendar once each, unless the
+ * student's calendar already holds them (Claude checks); removes entries of things undone or moved.
+ */
 export async function syncActionEntries(qs: QuestStore, today: Day): Promise<void> {
-  const [written, draft, profile] = await Promise.all([qs.loadActionEntries(), openOnboardingStore().then((o) => o.loadDraft()), openOnboardingStore().then((o) => o.loadProfile())]);
-  const { create, remove } = actionEntryPlan(draft?.actions ?? [], written, today, studentTimeZone(), profile?.handoff?.artifactUrl ?? null);
-  if (!create.length && !remove.length) return;
+  const [written, draft, profile, semester] = await Promise.all([qs.loadActionEntries(), openOnboardingStore().then((o) => o.loadDraft()), openOnboardingStore().then((o) => o.loadProfile()), qs.loadSemester()]);
+  // A read that came back empty must not look like "everything was undone" and delete every entry.
+  if (!semester || !draft) return;
+  const items = datedEntries({ semester, actions: draft.actions ?? [], now: nowLocal(), timeZone: studentTimeZone(), url: profile?.handoff?.artifactUrl ?? null });
+  const { check, remove, forget } = entryPlan(items, written, today);
+  const soon = check.filter((i) => i.day <= addDays(today, CHECK_DAYS));
+  if (!soon.length && !remove.length && !forget.length) return;
+  // Read before anything changes: a failed read leaves everything for the next sync.
+  const found = soon.length ? await alreadyInCalendar((t, o) => askClaude(t, { ...o, background: true }), soon, await readCalendar(addDays(today, -1), CHECK_DAYS + 2)) : { inCalendar: [], open: [] };
   const next = { ...written };
+  for (const k of forget) delete next[k];
   try {
     if (remove.length) {
-      await deleteEntries(remove.map((id) => written[id]).filter(Boolean));
-      for (const id of remove) delete next[id];
+      await deleteEntries(remove.map((k) => written[k]).filter(Boolean));
+      for (const k of remove) delete next[k];
     }
-    for (const c of create) next[c.id] = await createEntry(c.entry);
+    for (const k of found.inCalendar) next[k] = "";
+    for (const i of found.open) next[i.key] = await createEntry(i.entry);
   } finally {
     // Saved even after a failure, so an entry already created is never created twice.
     await qs.saveActionEntries(next);

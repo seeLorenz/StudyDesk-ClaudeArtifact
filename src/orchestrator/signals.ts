@@ -5,6 +5,7 @@
 // so it's testable and never guessed. Claude only puts the facts into words.
 
 import { addDays, daysBetween } from "../mastery/days";
+import { hash } from "../lib/hash";
 import { courseMastery, isRequired } from "../mastery/mastery";
 import { replay } from "../mastery/replay";
 import type { Attempt, Day, ReviewItem, SkillState } from "../mastery/types";
@@ -263,9 +264,3 @@ const dayOf = (ts: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** A short stable fingerprint of a text. */
-function hash(text: string): string {
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}

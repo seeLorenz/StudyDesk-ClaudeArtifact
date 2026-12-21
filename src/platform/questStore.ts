@@ -7,7 +7,7 @@
 //   data/users/<uid>/calendar              the latest read of the coming days' calendar
 //   data/users/<uid>/calendarWant          tomorrow's study times, as the nightly run planned them
 //   data/users/<uid>/calendarWritten       the study entries already in the calendar (src/quests/times.ts)
-//   data/users/<uid>/actionEntries         calendar entries of the student's To do actions, by action id
+//   data/users/<uid>/actionEntries         calendar entries of To do actions, deadlines and exams (src/quests/times.ts, datedEntries)
 // Elsewhere it falls back to this browser's localStorage.
 
 import { host } from "./host";
