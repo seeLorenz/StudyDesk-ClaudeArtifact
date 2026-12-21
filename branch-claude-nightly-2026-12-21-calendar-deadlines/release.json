@@ -1,0 +1,8 @@
+{
+  "version": "branch-claude-nightly-2026-12-21-calendar-deadlines",
+  "branch": "claude/nightly-2026-12-21-calendar-deadlines",
+  "notes": "Calendar: entries for homework deadlines and exams, a reminder the day before, unless the calendar has them",
+  "dataVersion": 1,
+  "builtAt": "2026-12-21T00:39:29.082Z",
+  "commit": "931f2ca87c1a4909074bf025ab8afd809c13b580"
+}
