@@ -137,7 +137,7 @@ export function ChatView({ initial, save, onSaveError, rules, placeholder, autoS
     const ms = chatRef.current.messages;
     const i = ms.findIndex((m) => m.role === "assistant" && m.text.trim() && !m.error);
     const q = ms.slice(0, i).find((m) => m.role === "user");
-    if (!q) return;
+    if (i < 0 || !q) return;
     const title = cleanTitle(await askClaude(titleTurns(q.text || q.attachments?.[0]?.name || "", ms[i].text), { background: true }).catch(() => ""));
     if (!title || !alive.current) return;
     update((c) => ({ ...c, title, named: true }));
